@@ -690,29 +690,36 @@ fn start_shelf_drag(app: AppHandle, state: State<'_, Arc<AppState>>, path: Strin
             let item = drag::DragItem::Files(vec![p_clone]);
             let st_done = Arc::clone(&st);
             let app_done = app_cb.clone();
-            let _ = drag::start_drag(
-                &bar,
-                item,
-                preview,
-                move |result, _pos| {
-                    // Remove from File Shelf automatically ONLY when successfully dropped elsewhere!
-                    if matches!(result, drag::DragResult::Dropped) {
-                        let updated = {
-                            let mut s = st_done.shelf.lock().unwrap();
-                            s.retain(|it| !it.path.eq_ignore_ascii_case(&path_for_remove));
-                            save_shelf(&s);
-                            s.clone()
-                        };
-                        let _ = app_done.emit("shelf:updated", &updated);
-                    }
-                    st_done.pinned.store(false, Ordering::Relaxed);
-                    *st_done.last_inside_at.lock().unwrap() = Some(Instant::now());
-                },
-                drag::Options {
-                    skip_animatation_on_cancel_or_failure: false,
-                    mode: drag::DragMode::Copy,
-                },
-            );
+            let on_done = move |result, _pos| {
+                // Remove from File Shelf automatically ONLY when successfully dropped elsewhere!
+                if matches!(result, drag::DragResult::Dropped) {
+                    let updated = {
+                        let mut s = st_done.shelf.lock().unwrap();
+                        s.retain(|it| !it.path.eq_ignore_ascii_case(&path_for_remove));
+                        save_shelf(&s);
+                        s.clone()
+                    };
+                    let _ = app_done.emit("shelf:updated", &updated);
+                }
+                st_done.pinned.store(false, Ordering::Relaxed);
+                *st_done.last_inside_at.lock().unwrap() = Some(Instant::now());
+            };
+            let opts = drag::Options {
+                skip_animatation_on_cancel_or_failure: false,
+                mode: drag::DragMode::Copy,
+            };
+            #[cfg(target_os = "linux")]
+            {
+                if let Ok(gtk_win) = bar.gtk_window() {
+                    let _ = drag::start_drag(&gtk_win, item, preview, on_done, opts);
+                } else {
+                    st.pinned.store(false, Ordering::Relaxed);
+                }
+            }
+            #[cfg(not(target_os = "linux"))]
+            {
+                let _ = drag::start_drag(&bar, item, preview, on_done, opts);
+            }
         } else {
             st.pinned.store(false, Ordering::Relaxed);
         }
