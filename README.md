@@ -9,6 +9,8 @@ An open-source, lightweight Dynamic Island-style desktop capsule built with Rust
 >
 > ![Project Progress](https://img.shields.io/badge/Progress-80%25-brightgreen?style=for-the-badge)
 
+<img width="2688" height="1512" alt="PYRA" src="https://github.com/user-attachments/assets/dd994872-b3f3-4d93-980c-b826409758ab" />
+
 > [!IMPORTANT]
 > Pyra will be always free for everyone, and open source!
 
