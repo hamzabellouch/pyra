@@ -1,0 +1,21 @@
+# Rust / Tauri build artifacts
+src-tauri/target/
+release-out/
+
+# Local compiled binaries & runtime state
+dist/
+
+# Generated macOS icon (built automatically in CI)
+src-tauri/icons/icon.icns
+
+# Secrets & local environment files
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+
+# OS / Editor noise
+.DS_Store
+Thumbs.db

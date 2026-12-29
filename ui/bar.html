@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Pyra</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body class="morph-body stage-peek">
+  <div class="morph-shell" id="shell">
+    <!-- Stage 1: Peek (only ~1/3 visible from top edge) -->
+    <div class="peek-bar">
+      <span class="peek-handle"></span>
+      <span class="peek-live-dot" id="peek-live-dot"></span>
+    </div>
+
+    <!-- Stage 2: Full Capsule (~30s visibility — morphs dynamically for Media / Timer / Shortcuts) -->
+    <div class="capsule-view" id="capsule-view">
+      <!-- Idle / Shortcuts capsule -->
+      <div class="cap-sites" id="cap-sites">
+        <div class="capsule-dots" id="capsule-dots"></div>
+        <span class="capsule-label" id="capsule-label">الاختصارات</span>
+        <span class="capsule-chev" id="capsule-chev"></span>
+      </div>
+
+      <!-- Active Media Dynamic Island capsule -->
+      <div class="cap-media" id="cap-media">
+        <div class="cap-art" id="cap-art"></div>
+        <span class="cap-track" id="cap-track">—</span>
+        <div class="cap-timer-badge" id="cap-media-timer"></div>
+        <div class="wave-bars" id="cap-waves">
+          <span></span><span></span><span></span><span></span>
+        </div>
+      </div>
+
+      <!-- Active Timer Dynamic Island capsule (like macOS/iOS Clock Live Activity) -->
+      <div class="cap-timer" id="cap-timer">
+        <div class="timer-ring-sm" id="cap-timer-ring"></div>
+        <span class="cap-timer-label" id="cap-timer-label"></span>
+        <span class="cap-timer-digits" id="cap-timer-digits">00:00</span>
+      </div>
+
+      <!-- Quick Feedback Toast (color picked / OCR extracted) -->
+      <div class="cap-toast" id="cap-toast"></div>
+    </div>
+
+    <!-- Stage 3: Wide Low-Height Morphed Rectangle (Media / Shortcuts / Timer liquid tabs) -->
+    <div class="expanded-view" id="expanded-view">
+      <div class="tab-panels">
+        <!-- Shortcuts panel -->
+        <div class="tab-panel" id="panel-sites">
+          <div class="sites-strip" id="sites-strip"></div>
+        </div>
+
+        <!-- Now Playing Media panel -->
+        <div class="tab-panel" id="panel-media">
+          <div class="np-layout" id="np-content"></div>
+        </div>
+
+        <!-- Timer & Custom Countdown panel -->
+        <div class="tab-panel" id="panel-timer">
+          <div class="tm-layout" id="tm-content"></div>
+        </div>
+
+        <!-- Quick Tools panel -->
+        <div class="tab-panel" id="panel-tools">
+          <div class="tools-grid" id="tools-content"></div>
+        </div>
+
+        <!-- File Shelf (real thumbnails + native drag-out) -->
+        <div class="tab-panel" id="panel-shelf">
+          <div class="shelf-strip" id="shelf-content"></div>
+        </div>
+      </div>
+
+      <div class="expanded-footer">
+        <div class="seg-tabs" id="seg-tabs">
+          <span class="seg-pill" id="seg-pill" aria-hidden="true"></span>
+          <button class="seg-btn" id="tab-media"></button>
+          <button class="seg-btn" id="tab-sites"></button>
+          <button class="seg-btn" id="tab-shelf"></button>
+          <button class="seg-btn" id="tab-timer"></button>
+          <button class="seg-btn" id="tab-tools"></button>
+        </div>
+        <form class="url-bar" id="url-form" autocomplete="off">
+          <input class="url-input" id="url-input" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" />
+          <button class="go-btn" type="submit" id="url-go"></button>
+        </form>
+        <div class="footer-actions">
+          <button class="icon-btn" id="btn-add"></button>
+          <button class="icon-btn" id="btn-settings"></button>
+          <button class="icon-btn danger" id="btn-quit"></button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Stage 4: Settings -->
+    <div class="settings-view" id="settings-view"></div>
+
+    <!-- Liquid Drag & Drop Overlay -->
+    <div class="drop-overlay" id="drop-overlay">
+      <div class="drop-icon" id="drop-icon"></div>
+      <span class="drop-label" id="drop-label"></span>
+    </div>
+  </div>
+
+  <script src="icons.js"></script>
+  <script src="i18n.js"></script>
+  <script src="bar.js"></script>
+</body>
+</html>
