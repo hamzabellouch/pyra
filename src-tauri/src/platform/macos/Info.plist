@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDisplayName</key>
+    <string>Pyra</string>
+    <key>NSHumanReadableCopyright</key>
+    <string>Copyright (C) 2027 Hamza Bellouch. All rights reserved.</string>
+    <key>PyraHomepageURL</key>
+    <string>https://github.com/hamzabellouch/pyra</string>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+</dict>
+</plist>

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>com.pyra.app</id>
+  <name>Pyra</name>
+  <summary>Lightweight Dynamic Island-style desktop capsule</summary>
+  <metadata_license>Apache-2.0</metadata_license>
+  <project_license>Apache-2.0</project_license>
+  <developer id="com.hamzabellouch">
+    <name>Hamza Bellouch</name>
+  </developer>
+  <description>
+    <p>Pyra is a lightweight, privacy-first Dynamic Island-style desktop capsule featuring live media controls, shortcuts, file shelf, countdown timer, and built-in tools.</p>
+  </description>
+  <url type="homepage">https://github.com/hamzabellouch/pyra</url>
+  <launchable type="desktop-id">Pyra.desktop</launchable>
+  <releases>
+    <release version="0.0.1-beta" date="2026-12-29"/>
+  </releases>
+</component>

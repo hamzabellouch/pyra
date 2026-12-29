@@ -1,0 +1,43 @@
+// Reference Windows resource definition for Pyra.
+// Note: During Tauri builds, `tauri-build` compiles the active icon, `app.manifest`,
+// and `VS_VERSION_INFO` automatically from `tauri.conf.json` + `build.rs`
+// (linking a second `VERSIONINFO` resource directly would cause CVT1100 duplicate resource errors).
+
+#include <windows.h>
+
+// Application Icon
+1 ICON "../../../icons/icon.ico"
+
+// RT_MANIFEST is type 24
+1 24 "app.manifest"
+
+// Version Information
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION     0,0,1,0
+PRODUCTVERSION  0,0,1,0
+FILEFLAGSMASK   VS_FFI_FILEFLAGSMASK
+FILEFLAGS       0
+FILEOS          VOS_NT_WINDOWS32
+FILETYPE        VFT_APP
+FILESUBTYPE     VFT2_UNKNOWN
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904b0"
+        BEGIN
+            VALUE "Comments", "https://github.com/hamzabellouch/pyra\0"
+            VALUE "CompanyName", "Hamza Bellouch\0"
+            VALUE "FileDescription", "Pyra\0"
+            VALUE "FileVersion", "0.0.1.0\0"
+            VALUE "InternalName", "Pyra\0"
+            VALUE "LegalCopyright", "Copyright (C) 2027 Hamza Bellouch. All rights reserved.\0"
+            VALUE "OriginalFilename", "Pyra.exe\0"
+            VALUE "ProductName", "Pyra\0"
+            VALUE "ProductVersion", "0.0.1-beta\0"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END
