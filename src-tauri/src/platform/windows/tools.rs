@@ -1386,6 +1386,78 @@ pub fn take_screenshot() {
     super::open_target("ms-screenclip:");
 }
 
+fn is_arabic_letter(ch: char) -> bool {
+    ('\u{0621}'..='\u{064A}').contains(&ch) || ('\u{0671}'..='\u{06D3}').contains(&ch)
+}
+
+fn is_ltr_word(word: &str) -> bool {
+    let mut has_ascii_alnum = false;
+    for ch in word.chars() {
+        if is_arabic_letter(ch) {
+            return false;
+        }
+        if ch.is_ascii_alphanumeric() {
+            has_ascii_alnum = true;
+        }
+    }
+    has_ascii_alnum
+}
+
+/// Reconstruct logical reading order for a single OCR line from physical word bounding boxes.
+/// `Windows.Media.Ocr` often concatenates Arabic words in visual left-to-right order inside
+/// `line.Text()`, reversing Arabic sentences (e.g. "الملفات المعدلة" -> "المعدلة الملفات").
+fn reconstruct_ocr_line_text(words: &[(f32, f32, String)], fallback_text: &str) -> (f32, String) {
+    if words.is_empty() {
+        return (0.0, fallback_text.to_string());
+    }
+    let avg_y = words.iter().map(|(_, y, _)| *y).sum::<f32>() / words.len() as f32;
+
+    let mut ar_letters = 0usize;
+    let mut latin_letters = 0usize;
+    for (_, _, w) in words {
+        for ch in w.chars() {
+            if is_arabic_letter(ch) {
+                ar_letters += 1;
+            } else if ch.is_ascii_alphabetic() {
+                latin_letters += 1;
+            }
+        }
+    }
+
+    let is_rtl = ar_letters > 0 && ar_letters >= latin_letters;
+    let mut sorted = words.to_vec();
+    if is_rtl {
+        // Right-to-left physical order
+        sorted.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
+        // Keep consecutive multi-word English/number runs in natural left-to-right order
+        let mut i = 0;
+        while i < sorted.len() {
+            if is_ltr_word(&sorted[i].2) {
+                let start = i;
+                while i < sorted.len() && is_ltr_word(&sorted[i].2) {
+                    i += 1;
+                }
+                if i - start > 1 {
+                    sorted[start..i].reverse();
+                }
+            } else {
+                i += 1;
+            }
+        }
+    } else {
+        // Left-to-right physical order
+        sorted.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+    }
+
+    let line_text = sorted
+        .into_iter()
+        .map(|(_, _, w)| w)
+        .filter(|w| !w.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ");
+    (avg_y, line_text)
+}
+
 fn recognize_with_engine(engine: &OcrEngine, bitmap: &SoftwareBitmap) -> Option<String> {
     let op = engine.RecognizeAsync(bitmap).ok()?;
     let res = super::media::await_async_timeout(&op, Duration::from_secs(10))?;
@@ -1394,14 +1466,34 @@ fn recognize_with_engine(engine: &OcrEngine, bitmap: &SoftwareBitmap) -> Option<
     if count == 0 {
         return Some(String::new());
     }
-    let mut parts = Vec::with_capacity(count as usize);
+    let mut rows: Vec<(f32, String)> = Vec::with_capacity(count as usize);
     for i in 0..count {
         if let Ok(line) = lines.GetAt(i) {
-            if let Ok(t) = line.Text() {
-                parts.push(t.to_string_lossy());
+            let fallback = line.Text().map(|s| s.to_string_lossy()).unwrap_or_default();
+            let mut word_boxes: Vec<(f32, f32, String)> = Vec::new();
+            if let Ok(words) = line.Words() {
+                let wc = words.Size().unwrap_or(0);
+                word_boxes.reserve(wc as usize);
+                for j in 0..wc {
+                    if let Ok(word) = words.GetAt(j) {
+                        let text = word
+                            .Text()
+                            .map(|s| s.to_string_lossy())
+                            .unwrap_or_default();
+                        if let Ok(rect) = word.BoundingRect() {
+                            word_boxes.push((rect.X, rect.Y + rect.Height * 0.5, text));
+                        }
+                    }
+                }
+            }
+            let (avg_y, reconstructed) = reconstruct_ocr_line_text(&word_boxes, &fallback);
+            if !reconstructed.trim().is_empty() {
+                rows.push((avg_y, reconstructed));
             }
         }
     }
+    rows.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+    let parts: Vec<String> = rows.into_iter().map(|(_, t)| t).collect();
     Some(parts.join("\r\n").trim().to_string())
 }
 

@@ -746,6 +746,11 @@ pub fn run() {
 
     let mut initial_cfg = AppConfig::load();
     let mut cfg_migrated = false;
+    if !initial_cfg.autostart_initialized {
+        set_autostart(true);
+        initial_cfg.autostart_initialized = true;
+        cfg_migrated = true;
+    }
     for link in &mut initial_cfg.quick_links {
         if let Some(ref data) = link.icon_data {
             if let Some(cached_ref) = migrate_data_url_to_cache(data) {
@@ -1153,6 +1158,8 @@ pub fn run() {
             let bg_state = Arc::clone(&state_for_setup);
             std::thread::spawn(move || {
                 let mut was_fullscreen = false;
+                let mut was_in_settings = false;
+                let mut settings_prev_lmb = true;
                 let mut tick: u32 = 0;
                 let mut cached_mon_idx: usize = usize::MAX;
                 let mut cached_mon = pick_monitor(&bg_app, 0);
@@ -1332,7 +1339,25 @@ pub fn run() {
                                 }
                             }
                         }
-                        Stage::Settings => {}
+                        Stage::Settings => {
+                            let lmb = is_left_button_down();
+                            if !was_in_settings {
+                                was_in_settings = true;
+                                settings_prev_lmb = lmb;
+                            } else if lmb && !settings_prev_lmb && !over && !bg_state.pinned.load(Ordering::Relaxed) {
+                                // Click outside Settings dismisses immediately without saving draft changes
+                                was_in_settings = false;
+                                settings_prev_lmb = true;
+                                bg_state.armed_for_expand.store(false, Ordering::Relaxed);
+                                apply_stage(&bg_app, &bg_state, Stage::Peek, false);
+                            } else {
+                                settings_prev_lmb = lmb;
+                            }
+                        }
+                    }
+                    if curr != Stage::Settings {
+                        was_in_settings = false;
+                        settings_prev_lmb = true;
                     }
 
                     // Relax cursor polling slightly when tucked in Peek and cursor is far below top edge

@@ -34,8 +34,9 @@ fn default_kind() -> String {
 pub struct AppConfig {
     pub language: String,           // "en" | "fr" | "ar"
     pub theme: String,              // "dark" | "light"
-    pub match_taskbar_color: bool,  // Match Windows taskbar RGB color (default ON)
-    pub hover_glow: bool,           // Mouse hover radial sheen/glow on shell (default ON)
+    pub match_taskbar_color: bool,  // Match Windows taskbar RGB color (default OFF)
+    pub hover_glow: bool,           // Mouse hover radial sheen/glow on shell (default OFF)
+    pub autostart_initialized: bool, // Tracks one-time default autostart enablement
     pub capsule_width: i32,         // 140..=340 logical px
     pub capsule_height: i32,        // 28..=44 logical px
     pub peek_visible_ratio: f32,    // 0.25..=0.50 (default 0.34 = first third)
@@ -55,8 +56,9 @@ impl Default for AppConfig {
         Self {
             language: "en".into(),
             theme: "dark".into(),
-            match_taskbar_color: true,
-            hover_glow: true,
+            match_taskbar_color: false,
+            hover_glow: false,
+            autostart_initialized: false,
             capsule_width: 210,
             capsule_height: 34,
             peek_visible_ratio: 0.34,

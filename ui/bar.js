@@ -50,7 +50,7 @@
   let userPickedTab = false;
   let config = null;
   let meta = {
-    version: "0.0.2-beta",
+    version: "0.0.3-beta",
     config_path: "config.json",
     monitors: [],
     cache_base: "http://pyra-cache.localhost/",
@@ -64,8 +64,50 @@
     return src;
   };
   let updateState = { checking: false, installing: false, installError: "", result: null };
+  let settingsDraft = null;
+  let autostartDraft = false;
   let media = { active: false, playing: false, title: "", artist: "", app: "", position_ms: 0, duration_ms: 0, thumbnail: null };
   let lastAudioLevels = null;
+  let mediaBannerTrackKey = "";
+  let mediaBannerActive = false;
+  let mediaBannerTimer = null;
+
+  const MEDIA_BANNER_DURATION_MS = 4500;
+
+  function clearMediaBanner() {
+    if (mediaBannerTimer) {
+      clearTimeout(mediaBannerTimer);
+      mediaBannerTimer = null;
+    }
+    mediaBannerTrackKey = "";
+    if (mediaBannerActive) {
+      mediaBannerActive = false;
+      updateBodyActivityClasses();
+      if (!userPickedTab) syncTab();
+    }
+  }
+
+  function triggerMediaBannerIfNew(identityKey) {
+    if (!identityKey) {
+      clearMediaBanner();
+      return;
+    }
+    if (identityKey === mediaBannerTrackKey) return;
+    mediaBannerTrackKey = identityKey;
+    if (mediaBannerTimer) {
+      clearTimeout(mediaBannerTimer);
+      mediaBannerTimer = null;
+    }
+    mediaBannerActive = true;
+    updateBodyActivityClasses();
+    if (!userPickedTab) syncTab();
+    mediaBannerTimer = setTimeout(() => {
+      mediaBannerTimer = null;
+      mediaBannerActive = false;
+      updateBodyActivityClasses();
+      if (!userPickedTab) syncTab();
+    }, MEDIA_BANNER_DURATION_MS);
+  }
   let seeking = false;
   let autostart = false;
   let taskbarColor = { r: 28, g: 28, b: 28, is_light: false };
@@ -220,7 +262,7 @@
   function syncTab(snapPill = false) {
     if (!userPickedTab) {
       if (isTimerLive()) activeTab = "timer";
-      else if (hasMedia()) activeTab = "media";
+      else if (hasMedia() && mediaBannerActive) activeTab = "media";
       else activeTab = "sites";
     }
     tabMediaBtn.classList.toggle("active", activeTab === "media");
@@ -239,7 +281,9 @@
   function updateBodyActivityClasses() {
     const mediaOn = hasMedia();
     const timerOn = isTimerLive();
+    const showMediaBanner = mediaOn && mediaBannerActive;
     document.body.classList.toggle("has-media", mediaOn);
+    document.body.classList.toggle("show-media-banner", showMediaBanner);
     document.body.classList.toggle("has-timer", timerOn);
     document.body.classList.toggle("timer-finished", timer.finished);
     document.body.classList.toggle("is-playing", mediaOn && !!media.playing);
@@ -249,8 +293,8 @@
     if (config) {
       const baseCapW = config.capsule_width ?? 210;
       let effW = baseCapW;
-      if (mediaOn && timerOn) effW = Math.max(baseCapW, 308);
-      else if (mediaOn) effW = Math.max(baseCapW, 264);
+      if (showMediaBanner && timerOn) effW = Math.max(baseCapW, 308);
+      else if (showMediaBanner) effW = Math.max(baseCapW, 264);
       else if (timerOn) effW = Math.max(baseCapW, timer.label.trim() ? 236 : 164);
       document.documentElement.style.setProperty("--cap-w", `${effW}px`);
     }
@@ -259,10 +303,10 @@
   function applyThemeAndStage(prevStage) {
     if (!config) return;
     const lang = getLang();
-    const useTaskbar = config.match_taskbar_color !== false;
+    const useTaskbar = !!config.match_taskbar_color;
     const isLight = useTaskbar ? !!taskbarColor.is_light : config.theme === "light";
     document.body.classList.toggle("theme-light", isLight);
-    document.body.classList.toggle("no-hover-glow", config.hover_glow === false);
+    document.body.classList.toggle("no-hover-glow", !config.hover_glow);
     document.body.classList.remove("stage-peek", "stage-capsule", "stage-expanded", "stage-settings");
     document.body.classList.add(`stage-${stage}`);
     document.documentElement.lang = lang;
@@ -766,13 +810,17 @@
   }
 
   function renderMedia() {
+    const mediaOn = hasMedia();
+    const mediaIdentityKey = mediaOn
+      ? `${media.title || ""}|${media.artist || ""}|${media.app || ""}|${media.duration_ms || 0}`
+      : "";
+    triggerMediaBannerIfNew(mediaIdentityKey);
     updateBodyActivityClasses();
 
-    const mediaOn = hasMedia();
     const mediaStateChanged = lastMediaOn !== mediaOn;
     lastMediaOn = mediaOn;
     const trackKey = mediaOn
-      ? `${media.title || ""}|${media.artist || ""}|${media.app || ""}|${media.duration_ms || 0}|${media.thumbnail ? media.thumbnail.length : 0}`
+      ? `${mediaIdentityKey}|${media.thumbnail ? media.thumbnail.length : 0}`
       : "";
 
     // In Peek, only keep the tiny live-dot activity class updated; avoid building hidden <img>/DOM!
@@ -977,8 +1025,8 @@
   const DEFAULT_SETTINGS = {
     language: "en",
     theme: "dark",
-    match_taskbar_color: true,
-    hover_glow: true,
+    match_taskbar_color: false,
+    hover_glow: false,
     capsule_width: 210,
     capsule_height: 34,
     peek_visible_ratio: 0.34,
@@ -992,8 +1040,38 @@
     monitor_index: 0,
   };
 
+  function discardSettingsDraft() {
+    settingsDraft = null;
+    autostartDraft = !!autostart;
+    invoke("set_pinned", { pinned: false });
+  }
+
+  function patchDraft(patch) {
+    if (!settingsDraft) settingsDraft = JSON.parse(JSON.stringify(config));
+    settingsDraft = { ...settingsDraft, ...patch };
+    invoke("set_pinned", { pinned: false });
+    renderSettings();
+  }
+
+  async function commitSettingsDraft() {
+    if (settingsDraft) {
+      config = await invoke("save_config", { config: settingsDraft });
+      settingsDraft = null;
+    }
+    if (autostartDraft !== !!autostart) {
+      autostart = await invoke("set_autostart_enabled", { enabled: autostartDraft });
+    }
+    invoke("set_pinned", { pinned: false });
+    applyThemeAndStage();
+    renderSites();
+    renderMedia();
+    invoke("set_stage", { stage: "capsule" });
+  }
+
   function renderSettings() {
     if (!config) return;
+    const s = settingsDraft || config;
+    const autoVal = settingsDraft ? autostartDraft : autostart;
     const monitors = meta.monitors || [];
 
     settingsView.innerHTML = `
@@ -1012,37 +1090,37 @@
         <div class="setting-row">
           <span class="setting-title">${t("language")}</span>
           <select class="select-input" id="st-lang">
-            <option value="en" ${config.language === "en" ? "selected" : ""}>English</option>
-            <option value="fr" ${config.language === "fr" ? "selected" : ""}>Français</option>
-            <option value="ar" ${config.language === "ar" ? "selected" : ""}>العربية</option>
+            <option value="en" ${s.language === "en" ? "selected" : ""}>English</option>
+            <option value="fr" ${s.language === "fr" ? "selected" : ""}>Français</option>
+            <option value="ar" ${s.language === "ar" ? "selected" : ""}>العربية</option>
           </select>
         </div>
         <div class="setting-row">
           <span class="setting-title">${t("matchTaskbar")}</span>
           <label class="switch">
-            <input type="checkbox" id="st-tb-color" ${config.match_taskbar_color !== false ? "checked" : ""} />
+            <input type="checkbox" id="st-tb-color" ${s.match_taskbar_color ? "checked" : ""} />
             <span class="switch-track"></span>
           </label>
         </div>
         <div class="setting-row">
           <span class="setting-title">${t("hoverGlow")}</span>
           <label class="switch">
-            <input type="checkbox" id="st-hover-glow" ${config.hover_glow !== false ? "checked" : ""} />
+            <input type="checkbox" id="st-hover-glow" ${s.hover_glow ? "checked" : ""} />
             <span class="switch-track"></span>
           </label>
         </div>
         <div class="setting-row">
           <span class="setting-title">${t("theme")}</span>
           <select class="select-input" id="st-theme">
-            <option value="dark" ${config.theme === "dark" ? "selected" : ""}>${t("dark")}</option>
-            <option value="light" ${config.theme === "light" ? "selected" : ""}>${t("light")}</option>
+            <option value="dark" ${s.theme === "dark" ? "selected" : ""}>${t("dark")}</option>
+            <option value="light" ${s.theme === "light" ? "selected" : ""}>${t("light")}</option>
           </select>
         </div>
         <div class="setting-row">
           <span class="setting-title">${t("monitor")}</span>
           <select class="select-input" id="st-mon">
             ${(monitors.length ? monitors : [{ index: 0, width: 1920, height: 1080, is_primary: true }]).map((m) => `
-              <option value="${m.index}" ${config.monitor_index === m.index ? "selected" : ""}>
+              <option value="${m.index}" ${s.monitor_index === m.index ? "selected" : ""}>
                 #${m.index + 1} (${m.width}×${m.height})${m.is_primary ? " · " + t("primary") : ""}
               </option>
             `).join("")}
@@ -1050,42 +1128,42 @@
         </div>
         <div class="slider-row">
           <span class="setting-title" style="min-width:116px;">${t("staySecs")}</span>
-          <input type="range" min="5" max="120" value="${config.capsule_stay_secs}" id="st-stay" />
-          <span class="slider-val" id="st-stay-val">${config.capsule_stay_secs}${t("secSuffix")}</span>
+          <input type="range" min="5" max="120" value="${s.capsule_stay_secs}" id="st-stay" />
+          <span class="slider-val" id="st-stay-val">${s.capsule_stay_secs}${t("secSuffix")}</span>
         </div>
         <div class="slider-row">
           <span class="setting-title" style="min-width:116px;">${t("expandedWidth")}</span>
-          <input type="range" min="420" max="900" value="${config.expanded_width}" id="st-ew" />
-          <span class="slider-val" id="st-ew-val">${config.expanded_width}px</span>
+          <input type="range" min="420" max="900" value="${s.expanded_width}" id="st-ew" />
+          <span class="slider-val" id="st-ew-val">${s.expanded_width}px</span>
         </div>
         <div class="slider-row">
           <span class="setting-title" style="min-width:116px;">${t("expandedHeight")}</span>
-          <input type="range" min="112" max="200" value="${config.expanded_height}" id="st-eh" />
-          <span class="slider-val" id="st-eh-val">${config.expanded_height}px</span>
+          <input type="range" min="112" max="200" value="${s.expanded_height}" id="st-eh" />
+          <span class="slider-val" id="st-eh-val">${s.expanded_height}px</span>
         </div>
         <div class="slider-row">
           <span class="setting-title" style="min-width:116px;">${t("opacity")}</span>
-          <input type="range" min="55" max="98" value="${Math.round(config.opacity * 100)}" id="st-op" />
-          <span class="slider-val" id="st-op-val">${Math.round(config.opacity * 100)}%</span>
+          <input type="range" min="55" max="98" value="${Math.round(s.opacity * 100)}" id="st-op" />
+          <span class="slider-val" id="st-op-val">${Math.round(s.opacity * 100)}%</span>
         </div>
         <div class="setting-row">
           <span class="setting-title">${t("showMedia")}</span>
           <label class="switch">
-            <input type="checkbox" id="st-media" ${config.show_media !== false ? "checked" : ""} />
+            <input type="checkbox" id="st-media" ${s.show_media !== false ? "checked" : ""} />
             <span class="switch-track"></span>
           </label>
         </div>
         <div class="setting-row">
           <span class="setting-title">${t("autoHideFs")}</span>
           <label class="switch">
-            <input type="checkbox" id="st-fs" ${config.auto_hide_fullscreen ? "checked" : ""} />
+            <input type="checkbox" id="st-fs" ${s.auto_hide_fullscreen ? "checked" : ""} />
             <span class="switch-track"></span>
           </label>
         </div>
         <div class="setting-row">
           <span class="setting-title">${t("autostart")}</span>
           <label class="switch">
-            <input type="checkbox" id="st-autostart" ${autostart ? "checked" : ""} />
+            <input type="checkbox" id="st-autostart" ${autoVal ? "checked" : ""} />
             <span class="switch-track"></span>
           </label>
         </div>
@@ -1094,7 +1172,7 @@
         <div class="setting-row">
           <div class="update-info">
             <span class="setting-title">${t("updatesTitle")}</span>
-            <span class="update-status" id="st-update-status">v${esc(meta.version || "0.0.2-beta")}</span>
+            <span class="update-status" id="st-update-status">v${esc(meta.version || "0.0.3-beta")}</span>
           </div>
           <div class="update-actions">
             <button class="btn primary update-pill" id="st-download-update" style="display:none;">${t("downloadUpdate")}</button>
@@ -1110,7 +1188,7 @@
       const dlBtn = document.getElementById("st-download-update");
       if (!statusEl || !checkBtn || !dlBtn) return;
 
-      const curVer = `v${meta.version || "0.0.2-beta"}`;
+      const curVer = `v${meta.version || "0.0.3-beta"}`;
       statusEl.classList.remove("ok", "avail", "err");
       dlBtn.style.display = "none";
       dlBtn.disabled = false;
@@ -1204,26 +1282,38 @@
       }
     };
 
-    document.getElementById("st-back").onclick = () => invoke("set_stage", { stage: "expanded" });
-    document.getElementById("st-reset").onclick = () => savePatch(DEFAULT_SETTINGS);
-    document.getElementById("st-done").onclick = () => invoke("set_stage", { stage: "capsule" });
-    document.getElementById("st-lang").onchange = (e) => savePatch({ language: e.target.value });
-    document.getElementById("st-tb-color").onchange = (e) => savePatch({ match_taskbar_color: e.target.checked });
-    document.getElementById("st-hover-glow").onchange = (e) => savePatch({ hover_glow: e.target.checked });
-    document.getElementById("st-theme").onchange = (e) => savePatch({ theme: e.target.value, match_taskbar_color: false });
-    document.getElementById("st-mon").onchange = (e) => savePatch({ monitor_index: Number(e.target.value) });
-    document.getElementById("st-media").onchange = (e) => savePatch({ show_media: e.target.checked });
-    document.getElementById("st-fs").onchange = (e) => savePatch({ auto_hide_fullscreen: e.target.checked });
-    document.getElementById("st-autostart").onchange = async (e) => {
-      autostart = await invoke("set_autostart_enabled", { enabled: e.target.checked });
-      e.target.checked = autostart;
+    document.getElementById("st-back").onclick = () => {
+      discardSettingsDraft();
+      invoke("set_stage", { stage: "expanded" });
     };
+    document.getElementById("st-reset").onclick = () => {
+      autostartDraft = true;
+      patchDraft(DEFAULT_SETTINGS);
+    };
+    document.getElementById("st-done").onclick = () => commitSettingsDraft();
+    document.getElementById("st-lang").onchange = (e) => patchDraft({ language: e.target.value });
+    document.getElementById("st-tb-color").onchange = (e) => patchDraft({ match_taskbar_color: e.target.checked });
+    document.getElementById("st-hover-glow").onchange = (e) => patchDraft({ hover_glow: e.target.checked });
+    document.getElementById("st-theme").onchange = (e) => patchDraft({ theme: e.target.value, match_taskbar_color: false });
+    document.getElementById("st-mon").onchange = (e) => patchDraft({ monitor_index: Number(e.target.value) });
+    document.getElementById("st-media").onchange = (e) => patchDraft({ show_media: e.target.checked });
+    document.getElementById("st-fs").onchange = (e) => patchDraft({ auto_hide_fullscreen: e.target.checked });
+    document.getElementById("st-autostart").onchange = (e) => {
+      autostartDraft = !!e.target.checked;
+    };
+
+    // Pin while native <select> popup is open so selecting an item never triggers outside-click dismiss
+    settingsView.querySelectorAll("select").forEach((sel) => {
+      sel.onmousedown = () => invoke("set_pinned", { pinned: true });
+      sel.onfocus = () => invoke("set_pinned", { pinned: true });
+      sel.onblur = () => invoke("set_pinned", { pinned: false });
+    });
 
     const bindRange = (id, key, suffix, scale = 1) => {
       const el = document.getElementById(id);
       const valEl = document.getElementById(id + "-val");
       el.oninput = () => { valEl.textContent = el.value + suffix; };
-      el.onchange = () => savePatch({ [key]: Number(el.value) / scale });
+      el.onchange = () => patchDraft({ [key]: Number(el.value) / scale });
     };
     bindRange("st-stay", "capsule_stay_secs", t("secSuffix"), 1);
     bindRange("st-ew", "expanded_width", "px", 1);
@@ -1281,7 +1371,7 @@
   let pendingMx = 50;
   let pendingMy = 20;
   shell.addEventListener("pointermove", (e) => {
-    if (config && config.hover_glow === false) return;
+    if (!config || !config.hover_glow) return;
     const r = shell.getBoundingClientRect();
     if (r.width > 0 && r.height > 0) {
       pendingMx = ((e.clientX - r.left) / r.width) * 100;
@@ -1332,7 +1422,10 @@
 
   window.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
-      if (stage === "settings") invoke("set_stage", { stage: "expanded" });
+      if (stage === "settings") {
+        discardSettingsDraft();
+        invoke("set_stage", { stage: "expanded" });
+      }
       else if (stage === "expanded") invoke("set_stage", { stage: "capsule" });
       else if (stage === "capsule") invoke("set_stage", { stage: "peek" });
     }
@@ -1359,7 +1452,19 @@
         if (!toolsContent.children.length) renderToolsPanel();
       }
       if (stage === "capsule" || stage === "expanded") updateTimerDisplay(true);
-      if (stage === "settings") renderSettings();
+      if (stage === "settings" && prev !== "settings") {
+        settingsDraft = JSON.parse(JSON.stringify(config));
+        autostartDraft = !!autostart;
+        invoke("set_pinned", { pinned: false });
+        renderSettings();
+      } else if (stage === "settings") {
+        renderSettings();
+      } else if (prev === "settings" && settingsDraft) {
+        discardSettingsDraft();
+        applyThemeAndStage();
+        renderSites();
+        renderMedia();
+      }
     }
   });
 
@@ -1462,7 +1567,7 @@
     applyThemeAndStage();
     renderSites();
     renderMedia();
-    if (stage === "settings") renderSettings();
+    if (stage === "settings" && !settingsDraft) renderSettings();
   });
 
   Promise.all([
