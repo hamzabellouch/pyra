@@ -50,7 +50,7 @@
   let userPickedTab = false;
   let config = null;
   let meta = {
-    version: "0.0.1-beta",
+    version: "0.0.2-beta",
     config_path: "config.json",
     monitors: [],
     cache_base: "http://pyra-cache.localhost/",
@@ -1094,7 +1094,7 @@
         <div class="setting-row">
           <div class="update-info">
             <span class="setting-title">${t("updatesTitle")}</span>
-            <span class="update-status" id="st-update-status">v${esc(meta.version || "0.0.1-beta")}</span>
+            <span class="update-status" id="st-update-status">v${esc(meta.version || "0.0.2-beta")}</span>
           </div>
           <div class="update-actions">
             <button class="btn primary update-pill" id="st-download-update" style="display:none;">${t("downloadUpdate")}</button>
@@ -1110,7 +1110,7 @@
       const dlBtn = document.getElementById("st-download-update");
       if (!statusEl || !checkBtn || !dlBtn) return;
 
-      const curVer = `v${meta.version || "0.0.1-beta"}`;
+      const curVer = `v${meta.version || "0.0.2-beta"}`;
       statusEl.classList.remove("ok", "avail", "err");
       dlBtn.style.display = "none";
       dlBtn.disabled = false;

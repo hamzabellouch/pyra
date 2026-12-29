@@ -11,9 +11,11 @@
   <description>
     <p>Pyra is a lightweight, privacy-first Dynamic Island-style desktop capsule featuring live media controls, shortcuts, file shelf, countdown timer, and built-in tools.</p>
   </description>
-  <url type="homepage">https://github.com/hamzabellouch/pyra</url>
+  <url type="homepage">https://hamzabellouch.github.io/</url>
+  <url type="vcs-browser">https://github.com/hamzabellouch/pyra</url>
+  <url type="bugtracker">https://github.com/hamzabellouch/pyra/issues</url>
   <launchable type="desktop-id">Pyra.desktop</launchable>
   <releases>
-    <release version="0.0.1-beta" date="2026-12-29"/>
+    <release version="0.0.2-beta" date="2026-12-29"/>
   </releases>
 </component>

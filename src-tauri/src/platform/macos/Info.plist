@@ -4,6 +4,10 @@
 <dict>
     <key>CFBundleDisplayName</key>
     <string>Pyra</string>
+    <key>PyraPublisherName</key>
+    <string>Hamza Bellouch</string>
+    <key>PyraPublisherURL</key>
+    <string>https://hamzabellouch.github.io/</string>
     <key>NSHumanReadableCopyright</key>
     <string>Copyright (C) 2027 Hamza Bellouch. All rights reserved.</string>
     <key>PyraHomepageURL</key>

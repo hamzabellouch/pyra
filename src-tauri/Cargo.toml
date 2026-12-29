@@ -1,6 +1,6 @@
 [package]
 name = "pyra"
-version = "0.0.1-beta"
+version = "0.0.2-beta"
 description = "Pyra — Portable morphing top capsule for Windows, Linux & macOS built with Rust"
 authors = ["Pyra"]
 edition = "2021"

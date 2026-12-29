@@ -7,7 +7,7 @@ An open-source, lightweight Dynamic Island-style desktop capsule built with Rust
 > [!NOTE]
 > The project is largely stable with core features in place, while active development continues for stability improvements.
 >
-> ![Project Progress](https://img.shields.io/badge/Progress-80%25-brightgreen?style=for-the-badge)
+> ![Project Progress](https://img.shields.io/badge/Progress-50%25-brightgreen?style=for-the-badge)
 
 <img width="2688" height="1512" alt="PYRA" src="https://github.com/user-attachments/assets/dd994872-b3f3-4d93-980c-b826409758ab" />
 
@@ -88,7 +88,7 @@ Pyra follows a clean modular Rust + Tauri v2 architecture with isolated platform
 > [!WARNING]
 > There is always a possibility of error, so we assume no responsibility for any inaccuracies.
 
-### <a name="Copyright©2026"></a> Copyright © 2026
+### <a name="Copyright©2027"></a> Copyright © 2027
 
 Thank you for checking out Pyra. If you have any feedback or suggestions, feel free to contact us:
 hamzabellouchcontact@gmail.com
