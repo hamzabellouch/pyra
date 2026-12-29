@@ -7,15 +7,13 @@ use serde::Serialize;
 use serde_json::Value;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 #[cfg(target_os = "windows")]
 use std::os::windows::process::CommandExt;
 
 #[cfg(target_os = "windows")]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-#[cfg(target_os = "windows")]
-const DETACHED_PROCESS: u32 = 0x0000_0008;
 
 pub const REPO_RELEASES_API: &str = "https://api.github.com/repos/hamzabellouch/pyra/releases/latest";
 pub const REPO_RELEASES_PAGE: &str = "https://github.com/hamzabellouch/pyra/releases/latest";
@@ -540,18 +538,23 @@ pub fn download_and_apply_update(current_version: &str) -> Result<(), String> {
              if (Test-Path -LiteralPath $env:PYRA_UPD_DST) { Start-Process -FilePath $env:PYRA_UPD_DST }"
         } else {
             "Wait-Process -Id $env:PYRA_UPD_PID -Timeout 15 -ErrorAction SilentlyContinue; \
-             try { for ($i=0; $i -lt 16; $i++) { try { Copy-Item -LiteralPath $env:PYRA_UPD_SRC -Destination $env:PYRA_UPD_DST -Force -ErrorAction Stop; break } catch { Start-Sleep -Milliseconds 250 } } } finally { \
+             try { for ($i=0; $i -lt 40; $i++) { try { Copy-Item -LiteralPath $env:PYRA_UPD_SRC -Destination $env:PYRA_UPD_DST -Force -ErrorAction Stop; break } catch { Start-Sleep -Milliseconds 250 } } } finally { \
              Remove-Item -LiteralPath $env:PYRA_UPD_DIR -Recurse -Force -ErrorAction SilentlyContinue }; \
              Start-Process -FilePath $env:PYRA_UPD_DST"
         };
 
+        // Do NOT combine CREATE_NO_WINDOW with DETACHED_PROCESS on Windows:
+        // that combination causes powershell.exe to exit 0 without executing `-Command`.
         Command::new("powershell.exe")
             .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", script])
             .env("PYRA_UPD_PID", &my_pid)
             .env("PYRA_UPD_SRC", &dl_path)
             .env("PYRA_UPD_DST", &current_exe)
             .env("PYRA_UPD_DIR", &tmp_dir)
-            .creation_flags(CREATE_NO_WINDOW | DETACHED_PROCESS)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .creation_flags(CREATE_NO_WINDOW)
             .spawn()
             .map_err(|e| e.to_string())?;
 
@@ -578,6 +581,9 @@ pub fn download_and_apply_update(current_version: &str) -> Result<(), String> {
             .env("PYRA_UPD_SRC", &dl_path)
             .env("PYRA_UPD_DST", &appimage)
             .env("PYRA_UPD_DIR", &tmp_dir)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
             .spawn()
             .map_err(|e| e.to_string())?;
 
@@ -620,6 +626,9 @@ pub fn download_and_apply_update(current_version: &str) -> Result<(), String> {
             .env("PYRA_UPD_APP", &app_src)
             .env("PYRA_UPD_DST", &bundle)
             .env("PYRA_UPD_DIR", &tmp_dir)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
             .spawn()
             .map_err(|e| e.to_string())?;
 
