@@ -27,6 +27,9 @@ on:
 permissions:
   contents: read
 
+env:
+  GIT_DEFAULT_HASH: sha256
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.tag || 'build' }}
   cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/v') && inputs.tag == '' }}
