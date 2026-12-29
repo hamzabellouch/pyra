@@ -430,6 +430,19 @@ async fn check_update(app: AppHandle) -> Result<updater::UpdateCheckResult, Stri
 }
 
 #[tauri::command]
+async fn install_update(app: AppHandle) -> Result<(), String> {
+    let current = app.package_info().version.to_string();
+    let res =
+        tauri::async_runtime::spawn_blocking(move || updater::download_and_apply_update(&current))
+            .await
+            .map_err(|e| e.to_string())?;
+    if res.is_ok() {
+        app.exit(0);
+    }
+    res
+}
+
+#[tauri::command]
 fn get_media(state: State<'_, Arc<AppState>>) -> MediaInfo {
     // Never run blocking WinRT SMTC `.get()` calls on the STA main/UI thread!
     // The dedicated MTA media thread continuously updates `state.media` and emits `media:updated`.
@@ -827,6 +840,7 @@ pub fn run() {
             get_config,
             get_meta,
             check_update,
+            install_update,
             get_media,
             media_control,
             save_config,

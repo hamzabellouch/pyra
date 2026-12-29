@@ -63,7 +63,7 @@
     }
     return src;
   };
-  let updateState = { checking: false, result: null };
+  let updateState = { checking: false, installing: false, installError: "", result: null };
   let media = { active: false, playing: false, title: "", artist: "", app: "", position_ms: 0, duration_ms: 0, thumbnail: null };
   let lastAudioLevels = null;
   let seeking = false;
@@ -1113,8 +1113,18 @@
       const curVer = `v${meta.version || "0.0.1-beta"}`;
       statusEl.classList.remove("ok", "avail", "err");
       dlBtn.style.display = "none";
-      checkBtn.disabled = !!updateState.checking;
+      dlBtn.disabled = false;
+      checkBtn.disabled = !!updateState.checking || !!updateState.installing;
       checkBtn.textContent = updateState.checking ? t("checkingUpdate") : t("checkUpdate");
+
+      if (updateState.installing) {
+        statusEl.classList.add("avail");
+        statusEl.textContent = t("installingUpdate");
+        dlBtn.style.display = "inline-flex";
+        dlBtn.disabled = true;
+        dlBtn.textContent = t("installingUpdate");
+        return;
+      }
 
       if (updateState.checking) {
         statusEl.textContent = `${curVer} · ${t("checkingUpdate")}`;
@@ -1127,13 +1137,43 @@
         return;
       }
       if (r.status === "update_available") {
+        if (updateState.installError) {
+          statusEl.classList.add("err");
+          statusEl.textContent = `${t("updateInstallFailed")} · ${curVer}`;
+          dlBtn.style.display = "inline-flex";
+          dlBtn.textContent = t("downloadUpdate");
+          dlBtn.onclick = (e) => {
+            e.stopPropagation();
+            invoke("open_url_or_app", { target: r.download_url || r.release_url });
+          };
+          return;
+        }
         statusEl.classList.add("avail");
         statusEl.textContent = `${t("updateAvailable")} v${r.latest_version}`;
         dlBtn.style.display = "inline-flex";
-        dlBtn.onclick = (e) => {
-          e.stopPropagation();
-          invoke("open_url_or_app", { target: r.download_url || r.release_url });
-        };
+        if (r.can_auto_update) {
+          dlBtn.textContent = t("installUpdate");
+          dlBtn.onclick = async (e) => {
+            e.stopPropagation();
+            if (updateState.installing) return;
+            updateState.installing = true;
+            updateState.installError = "";
+            applyUpdateUi();
+            try {
+              await invoke("install_update");
+            } catch (err) {
+              updateState.installing = false;
+              updateState.installError = String(err || "error");
+              applyUpdateUi();
+            }
+          };
+        } else {
+          dlBtn.textContent = t("downloadUpdate");
+          dlBtn.onclick = (e) => {
+            e.stopPropagation();
+            invoke("open_url_or_app", { target: r.download_url || r.release_url });
+          };
+        }
       } else if (r.status === "up_to_date") {
         statusEl.classList.add("ok");
         statusEl.textContent = `${t("upToDate")} (${curVer})`;
@@ -1149,8 +1189,9 @@
 
     document.getElementById("st-check-update").onclick = async (e) => {
       e.stopPropagation();
-      if (updateState.checking) return;
+      if (updateState.checking || updateState.installing) return;
       updateState.checking = true;
+      updateState.installError = "";
       updateState.result = null;
       applyUpdateUi();
       try {
