@@ -50,7 +50,8 @@
   let userPickedTab = false;
   let config = null;
   let meta = {
-    version: "0.0.3-beta",
+    version: "0.0.4-beta",
+    platform: "",
     config_path: "config.json",
     monitors: [],
     cache_base: "http://pyra-cache.localhost/",
@@ -712,10 +713,14 @@
         startX = ev.clientX;
         startY = ev.clientY;
         dragStarted = false;
-        holdTimer = setTimeout(() => {
-          cleanup();
-          beginNativeDrag();
-        }, 210);
+        // On Linux/Wayland, initiating drag from a timer outside the live pointer event is rejected;
+        // trigger strictly from `pointermove` inside the active gesture.
+        if (meta.platform !== "linux") {
+          holdTimer = setTimeout(() => {
+            cleanup();
+            beginNativeDrag();
+          }, 210);
+        }
         window.addEventListener("pointermove", onMove);
         window.addEventListener("pointerup", onUp);
       });
@@ -1096,7 +1101,7 @@
           </select>
         </div>
         <div class="setting-row">
-          <span class="setting-title">${t("matchTaskbar")}</span>
+          <span class="setting-title">${(meta.platform === "linux" || meta.platform === "macos") ? t("matchSystemTheme") : t("matchTaskbar")}</span>
           <label class="switch">
             <input type="checkbox" id="st-tb-color" ${s.match_taskbar_color ? "checked" : ""} />
             <span class="switch-track"></span>
@@ -1161,7 +1166,7 @@
           </label>
         </div>
         <div class="setting-row">
-          <span class="setting-title">${t("autostart")}</span>
+          <span class="setting-title">${(meta.platform === "linux" || meta.platform === "macos") ? t("autostartLogin") : t("autostart")}</span>
           <label class="switch">
             <input type="checkbox" id="st-autostart" ${autoVal ? "checked" : ""} />
             <span class="switch-track"></span>
@@ -1172,7 +1177,7 @@
         <div class="setting-row">
           <div class="update-info">
             <span class="setting-title">${t("updatesTitle")}</span>
-            <span class="update-status" id="st-update-status">v${esc(meta.version || "0.0.3-beta")}</span>
+            <span class="update-status" id="st-update-status">v${esc(meta.version || "0.0.4-beta")}</span>
           </div>
           <div class="update-actions">
             <button class="btn primary update-pill" id="st-download-update" style="display:none;">${t("downloadUpdate")}</button>
@@ -1188,7 +1193,7 @@
       const dlBtn = document.getElementById("st-download-update");
       if (!statusEl || !checkBtn || !dlBtn) return;
 
-      const curVer = `v${meta.version || "0.0.3-beta"}`;
+      const curVer = `v${meta.version || "0.0.4-beta"}`;
       statusEl.classList.remove("ok", "avail", "err");
       dlBtn.style.display = "none";
       dlBtn.disabled = false;
@@ -1510,14 +1515,42 @@
     requestAnimationFrame(() => updateSegPill(false));
   });
 
-  // Bonus HTML5 drag fallback for dragging URLs directly from browser address bar
+  // Bonus HTML5 drag fallback for dragging URLs from browser OR `file://` URIs on Linux/Wayland
   shell.addEventListener("dragover", (e) => {
     e.preventDefault();
   });
   shell.addEventListener("drop", (e) => {
     const raw = e.dataTransfer?.getData("text/uri-list") || e.dataTransfer?.getData("text/plain") || "";
-    const trimmed = raw.trim().split(/\r?\n/)[0]?.trim();
-    if (!trimmed) return;
+    const lines = raw
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter((l) => l && !l.startsWith("#"));
+    if (!lines.length) return;
+
+    const filePaths = [];
+    for (const line of lines) {
+      if (/^file:\/\//i.test(line)) {
+        try {
+          const u = new URL(line);
+          filePaths.push(decodeURIComponent(u.pathname));
+        } catch {
+          const fallback = line.replace(/^file:\/\/(?:localhost)?/i, "");
+          try {
+            filePaths.push(decodeURIComponent(fallback));
+          } catch {
+            filePaths.push(fallback);
+          }
+        }
+      }
+    }
+    if (filePaths.length > 0) {
+      e.preventDefault();
+      document.body.classList.remove("is-dragging");
+      invoke("drop_local_paths", { paths: filePaths });
+      return;
+    }
+
+    const trimmed = lines[0];
     e.preventDefault();
     document.body.classList.remove("is-dragging");
     if (/^https?:\/\//i.test(trimmed) || (trimmed.includes(".") && !trimmed.includes(" "))) {
@@ -1543,7 +1576,7 @@
       renderToolsPanel();
       showToast(`<span class="toast-swatch" style="background:${esc(p.value)};"></span><span class="toast-hex">${esc(p.value)}</span><span class="toast-sub">${t("copied")}</span>`);
     } else if (p.kind === "ocr") {
-      const msg = p.ok ? t("copied") : esc(p.value || "OCR");
+      const msg = (p.ok && (!p.value || p.value === "Copied")) ? t("copied") : esc(p.value || "OCR");
       showToast(`<span class="toast-dot ${p.ok ? "ok" : "err"}"></span><span class="toast-hex">OCR</span><span class="toast-sub">${msg}</span>`);
     } else if (p.kind === "added") {
       userPickedTab = true;
@@ -1557,6 +1590,8 @@
       showToast(`<span class="toast-dot ok"></span><span class="toast-sub">${t("shelfAdded")} ${esc(p.value || "")}</span>`);
     } else if (p.kind === "file_copied") {
       showToast(`<span class="toast-dot ok"></span><span class="toast-sub">${t("fileCopied")}</span>`);
+    } else if (p.kind === "error") {
+      showToast(`<span class="toast-dot err"></span><span class="toast-sub">${esc(p.value || "Error")}</span>`);
     } else if (p.kind === "exists") {
       showToast(`<span class="toast-dot err"></span><span class="toast-sub">${t("existsToast")}</span>`);
     }

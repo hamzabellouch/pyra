@@ -157,7 +157,7 @@ fn pick_platform_asset(release: &Value) -> (Option<(String, String)>, String) {
             if name.ends_with(".exe") || name.ends_with(".msi") {
                 let installed = is_windows_installed();
                 let exact_match = if installed {
-                    name.contains("installer") && name.ends_with(".exe")
+                    (name.contains("setup") || name.contains("installer")) && name.ends_with(".exe")
                 } else {
                     name.contains("portable") && name.ends_with(".exe")
                 };
@@ -171,17 +171,33 @@ fn pick_platform_asset(release: &Value) -> (Option<(String, String)>, String) {
 
         #[cfg(target_os = "macos")]
         {
-            let prefer_arch = if cfg!(target_arch = "aarch64") {
+            let has_arch = name.contains("arm64")
+                || name.contains("aarch64")
+                || name.contains("x64")
+                || name.contains("x86_64")
+                || name.contains("intel");
+            let prefer_arch = if !has_arch {
+                true
+            } else if cfg!(target_arch = "aarch64") {
                 name.contains("arm64") || name.contains("aarch64")
             } else {
                 name.contains("x64") || name.contains("x86_64") || name.contains("intel")
             };
-            let in_app_bundle = macos_app_bundle_path().is_some();
-            if in_app_bundle && name.ends_with(".app.zip") && prefer_arch {
+            let in_applications = macos_app_bundle_path()
+                .map(|p| p.starts_with("/Applications"))
+                .unwrap_or(false);
+            if in_applications {
+                if name.ends_with(".pkg") && prefer_arch {
+                    best = Some((orig_name.to_string(), url.to_string()));
+                } else if name.ends_with(".app.zip") && prefer_arch && best.is_none() {
+                    best = Some((orig_name.to_string(), url.to_string()));
+                }
+            } else if name.ends_with(".dmg") && prefer_arch {
                 best = Some((orig_name.to_string(), url.to_string()));
-            } else if name.ends_with(".dmg") && prefer_arch && best.is_none() {
-                best = Some((orig_name.to_string(), url.to_string()));
-            } else if (name.ends_with(".app.zip") || name.ends_with(".dmg")) && fallback.is_none() {
+            }
+            if (name.ends_with(".pkg") || name.ends_with(".dmg") || name.ends_with(".app.zip"))
+                && fallback.is_none()
+            {
                 fallback = Some((orig_name.to_string(), url.to_string()));
             }
         }

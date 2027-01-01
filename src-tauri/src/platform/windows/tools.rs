@@ -1642,12 +1642,17 @@ fn run_windows_ocr_native(w: u32, h: u32, bgra: &[u8], app_lang: &str) -> OcrRes
             text: String::new(),
             message: "No text found".into(),
         }
-    } else {
-        let _ = copy_to_clipboard(&best);
+    } else if copy_to_clipboard(&best) {
         OcrResult {
             ok: true,
             text: best,
             message: "Copied".into(),
+        }
+    } else {
+        OcrResult {
+            ok: false,
+            text: best,
+            message: "Clipboard copy failed".into(),
         }
     }
 }

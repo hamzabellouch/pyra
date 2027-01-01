@@ -4,6 +4,12 @@
 <dict>
     <key>CFBundleDisplayName</key>
     <string>Pyra</string>
+    <key>LSUIElement</key>
+    <true/>
+    <key>NSAppleEventsUsageDescription</key>
+    <string>Pyra uses Automation to control media players (Music, Spotify), detect fullscreen apps, and show native file/color pickers.</string>
+    <key>NSScreenCaptureUsageDescription</key>
+    <string>Pyra captures a screen region you select when you use the Screenshot or OCR tools.</string>
     <key>PyraPublisherName</key>
     <string>Hamza Bellouch</string>
     <key>PyraPublisherURL</key>

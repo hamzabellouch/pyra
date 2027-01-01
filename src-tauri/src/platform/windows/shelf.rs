@@ -93,7 +93,7 @@ pub fn extract_thumbnail(path: &Path) -> Option<String> {
 /// Copy an actual file into the Windows Clipboard (`CF_HDROP`) natively without spawning PowerShell.
 pub fn copy_file_to_clipboard(path: &str) -> bool {
     let trimmed = path.trim();
-    if trimmed.is_empty() {
+    if trimmed.is_empty() || !Path::new(trimmed).exists() {
         return false;
     }
     let wide_path: Vec<u16> = trimmed

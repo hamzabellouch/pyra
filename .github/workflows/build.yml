@@ -86,31 +86,99 @@ jobs:
         with:
           node-version: "22"
 
-      - name: Build portable .exe & NSIS installer (Windows)
+      - name: Resolve release version
+        id: version
+        shell: bash
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          GITHUB_REF_VAL: ${{ github.ref }}
+          GITHUB_REF_NAME_VAL: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          RAW_VER=""
+          if [ -n "${INPUT_TAG:-}" ]; then
+            RAW_VER="$INPUT_TAG"
+          elif [[ "${GITHUB_REF_VAL:-}" == refs/tags/* ]]; then
+            RAW_VER="${GITHUB_REF_NAME_VAL:-}"
+          else
+            RAW_VER="$(node -p "require('./src-tauri/tauri.conf.json').version")"
+          fi
+          RAW_VER="${RAW_VER#"${RAW_VER%%[![:space:]]*}"}"
+          RAW_VER="${RAW_VER%"${RAW_VER##*[![:space:]]}"}"
+          while [[ "$RAW_VER" == [vV]* ]]; do RAW_VER="${RAW_VER:1}"; done
+          VER="v${RAW_VER}"
+          if [[ ! "$VER" =~ ^v[0-9A-Za-z._-]+$ ]]; then
+            echo "::error::Invalid release version '$VER'. Expected format like v0.0.3-beta."
+            exit 1
+          fi
+          PKG_VER="${RAW_VER%%[-+]*}"
+          if [[ ! "$PKG_VER" =~ ^[0-9]+(\.[0-9]+){0,2}$ ]]; then
+            PKG_VER="0.0.0"
+          fi
+          echo "ver=${VER}" >> "$GITHUB_OUTPUT"
+          echo "pkg_ver=${PKG_VER}" >> "$GITHUB_OUTPUT"
+          echo "Resolved release version: ${VER} (macOS pkg version: ${PKG_VER})"
+
+      - name: Build portable .exe & NSIS setup (Windows)
         if: matrix.platform == 'windows'
         shell: pwsh
+        env:
+          RELEASE_VER: ${{ steps.version.outputs.ver }}
         run: |
+          $ver = $env:RELEASE_VER
           npx --yes @tauri-apps/cli@2 build --bundles nsis
           New-Item -ItemType Directory -Force -Path dist/windows | Out-Null
-          Copy-Item -Force src-tauri/target/release/pyra.exe dist/windows/Pyra-windows-x64-portable.exe
+          Copy-Item -Force src-tauri/target/release/pyra.exe "dist/windows/Pyra-${ver}-Windows-Portable.exe"
           $nsis = Get-ChildItem -Path src-tauri/target/release/bundle/nsis/*.exe | Sort-Object LastWriteTime -Descending | Select-Object -First 1
-          if (-not $nsis) { throw "NSIS installer not found in src-tauri/target/release/bundle/nsis/" }
-          Copy-Item -Force $nsis.FullName dist/windows/Pyra-windows-x64-installer.exe
+          if (-not $nsis) { throw "NSIS setup executable not found in src-tauri/target/release/bundle/nsis/" }
+          Copy-Item -Force $nsis.FullName "dist/windows/Pyra-${ver}-Windows-Setup.exe"
           Get-ChildItem -Path dist/windows/ | Select-Object Name, Length
 
       - name: Build AppImage & deb (Linux)
         if: matrix.platform == 'linux'
+        shell: bash
+        env:
+          RELEASE_VER: ${{ steps.version.outputs.ver }}
         run: |
+          set -euo pipefail
           npx --yes @tauri-apps/cli@2 build --bundles appimage,deb
           mkdir -p dist/linux
-          cp -f src-tauri/target/release/bundle/appimage/*.AppImage dist/linux/ || true
-          cp -f src-tauri/target/release/bundle/deb/*.deb dist/linux/ || true
+
+          APPIMAGE_PATH=""
+          for f in src-tauri/target/release/bundle/appimage/*.AppImage; do
+            [ -f "$f" ] || continue
+            if [ -z "$APPIMAGE_PATH" ] || [ "$f" -nt "$APPIMAGE_PATH" ]; then APPIMAGE_PATH="$f"; fi
+          done
+          if [ -z "$APPIMAGE_PATH" ]; then
+            echo "::error::Linux .AppImage not found in src-tauri/target/release/bundle/appimage/"
+            exit 1
+          fi
+          cp -f "$APPIMAGE_PATH" "dist/linux/Pyra-${RELEASE_VER}-Linux-Portable.AppImage"
+          chmod +x "dist/linux/Pyra-${RELEASE_VER}-Linux-Portable.AppImage"
+
+          DEB_PATH=""
+          for f in src-tauri/target/release/bundle/deb/*.deb; do
+            [ -f "$f" ] || continue
+            if [ -z "$DEB_PATH" ] || [ "$f" -nt "$DEB_PATH" ]; then DEB_PATH="$f"; fi
+          done
+          if [ -z "$DEB_PATH" ]; then
+            echo "::error::Linux .deb not found in src-tauri/target/release/bundle/deb/"
+            exit 1
+          fi
+          cp -f "$DEB_PATH" "dist/linux/Pyra-${RELEASE_VER}-Linux-Setup.deb"
+
           ls -lh dist/linux/
 
-      - name: Generate macOS icon.icns and build .app & .dmg (macOS)
+      - name: Generate macOS icon.icns and build .dmg & .pkg (macOS)
         if: matrix.platform == 'macos'
+        shell: bash
+        env:
+          RELEASE_VER: ${{ steps.version.outputs.ver }}
+          PKG_VER: ${{ steps.version.outputs.pkg_ver }}
         run: |
+          set -euo pipefail
           ICONSET=/tmp/Pyra.iconset
+          rm -rf "$ICONSET"
           mkdir -p "$ICONSET"
           SRC="src-tauri/icons/256x256.png"
           sips -z 16 16     "$SRC" --out "$ICONSET/icon_16x16.png" >/dev/null
@@ -124,9 +192,49 @@ jobs:
           sips -z 512 512   "$SRC" --out "$ICONSET/icon_512x512.png" >/dev/null
           iconutil -c icns "$ICONSET" -o src-tauri/icons/icon.icns
           npx --yes @tauri-apps/cli@2 build --bundles app,dmg --config '{"bundle":{"icon":["icons/32x32.png","icons/128x128.png","icons/256x256.png","icons/icon.icns"]}}'
+
           mkdir -p dist/macos
-          cp -f src-tauri/target/release/bundle/dmg/*.dmg dist/macos/ || true
-          (cd src-tauri/target/release/bundle/macos && zip -r -y "$GITHUB_WORKSPACE/dist/macos/Pyra-macos-arm64.app.zip" *.app) || true
+          DMG_PATH=""
+          for f in src-tauri/target/release/bundle/dmg/*.dmg; do
+            [ -f "$f" ] || continue
+            if [ -z "$DMG_PATH" ] || [ "$f" -nt "$DMG_PATH" ]; then DMG_PATH="$f"; fi
+          done
+          if [ -z "$DMG_PATH" ]; then
+            echo "::error::macOS .dmg not found in src-tauri/target/release/bundle/dmg/"
+            exit 1
+          fi
+          cp -f "$DMG_PATH" "dist/macos/Pyra-${RELEASE_VER}-macOS-Portable.dmg"
+
+          APP_PATH=""
+          for f in src-tauri/target/release/bundle/macos/*.app; do
+            [ -d "$f" ] || continue
+            if [ -z "$APP_PATH" ] || [ "$f" -nt "$APP_PATH" ]; then APP_PATH="$f"; fi
+          done
+          if [ -z "$APP_PATH" ]; then
+            echo "::error::macOS .app not found in src-tauri/target/release/bundle/macos/"
+            exit 1
+          fi
+          PKG_STAGE="$(mktemp -d)"
+          trap 'rm -rf "$PKG_STAGE"' EXIT
+          PKG_ROOT="$PKG_STAGE/root"
+          COMP_PLIST="$PKG_STAGE/components.plist"
+          mkdir -p "$PKG_ROOT"
+          ditto "$APP_PATH" "$PKG_ROOT/$(basename "$APP_PATH")"
+          pkgbuild --analyze --root "$PKG_ROOT" "$COMP_PLIST"
+          i=0
+          while /usr/libexec/PlistBuddy -c "Print :${i}" "$COMP_PLIST" >/dev/null 2>&1; do
+            /usr/libexec/PlistBuddy -c "Set :${i}:BundleIsRelocatable false" "$COMP_PLIST" >/dev/null 2>&1 || true
+            i=$((i + 1))
+          done
+          pkgbuild \
+            --root "$PKG_ROOT" \
+            --component-plist "$COMP_PLIST" \
+            --identifier com.pyra.app \
+            --version "$PKG_VER" \
+            --install-location /Applications \
+            --ownership recommended \
+            "dist/macos/Pyra-${RELEASE_VER}-macOS-Setup.pkg"
+
           ls -lh dist/macos/
 
       - name: Upload Windows build artifact
@@ -135,8 +243,8 @@ jobs:
         with:
           name: ${{ matrix.artifact_name }}
           path: |
-            dist/windows/Pyra-windows-x64-portable.exe
-            dist/windows/Pyra-windows-x64-installer.exe
+            dist/windows/Pyra-${{ steps.version.outputs.ver }}-Windows-Portable.exe
+            dist/windows/Pyra-${{ steps.version.outputs.ver }}-Windows-Setup.exe
           if-no-files-found: error
           retention-days: 30
 
@@ -146,8 +254,8 @@ jobs:
         with:
           name: ${{ matrix.artifact_name }}
           path: |
-            dist/linux/*.AppImage
-            dist/linux/*.deb
+            dist/linux/Pyra-${{ steps.version.outputs.ver }}-Linux-Portable.AppImage
+            dist/linux/Pyra-${{ steps.version.outputs.ver }}-Linux-Setup.deb
           if-no-files-found: error
           retention-days: 30
 
@@ -157,8 +265,8 @@ jobs:
         with:
           name: ${{ matrix.artifact_name }}
           path: |
-            dist/macos/*.dmg
-            dist/macos/*.app.zip
+            dist/macos/Pyra-${{ steps.version.outputs.ver }}-macOS-Portable.dmg
+            dist/macos/Pyra-${{ steps.version.outputs.ver }}-macOS-Setup.pkg
           if-no-files-found: error
           retention-days: 30
 
@@ -249,7 +357,7 @@ jobs:
           <p align="center">
           </p>
 
-          > Desktop Portable Builds — ${TODAY_EN}
+          > Desktop Builds (Portable & Setup) — ${TODAY_EN}
 
           ${ASSET_LIST}
 
@@ -266,7 +374,7 @@ jobs:
 
           <div dir="rtl">
 
-          > نسخ سطح المكتب المحمولة — ${TODAY_AR}
+          > نسخ سطح المكتب (المحمولة والتثبيت) — ${TODAY_AR}
 
           ${ASSET_LIST}
 

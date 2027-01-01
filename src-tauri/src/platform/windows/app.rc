@@ -13,8 +13,8 @@
 
 // Version Information
 VS_VERSION_INFO VERSIONINFO
-FILEVERSION     0,0,3,0
-PRODUCTVERSION  0,0,3,0
+FILEVERSION     0,0,4,0
+PRODUCTVERSION  0,0,4,0
 FILEFLAGSMASK   VS_FFI_FILEFLAGSMASK
 FILEFLAGS       0
 FILEOS          VOS_NT_WINDOWS32
@@ -28,12 +28,12 @@ BEGIN
             VALUE "Comments", "https://github.com/hamzabellouch/pyra | https://hamzabellouch.github.io/\0"
             VALUE "CompanyName", "Hamza Bellouch\0"
             VALUE "FileDescription", "Pyra\0"
-            VALUE "FileVersion", "0.0.3.0\0"
+            VALUE "FileVersion", "0.0.4.0\0"
             VALUE "InternalName", "Pyra\0"
             VALUE "LegalCopyright", "Copyright (C) 2027 Hamza Bellouch. All rights reserved.\0"
             VALUE "OriginalFilename", "Pyra.exe\0"
             VALUE "ProductName", "Pyra\0"
-            VALUE "ProductVersion", "0.0.3-beta\0"
+            VALUE "ProductVersion", "0.0.4-beta\0"
         END
     END
     BLOCK "VarFileInfo"

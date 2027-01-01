@@ -40,6 +40,38 @@ fn to_wide_null(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
+fn expand_env_vars(raw: &str) -> String {
+    if !raw.contains('%') {
+        return raw.to_string();
+    }
+    let mut out = String::with_capacity(raw.len());
+    let mut rest = raw;
+    while let Some(start) = rest.find('%') {
+        out.push_str(&rest[..start]);
+        let after_start = &rest[start + 1..];
+        if let Some(end) = after_start.find('%') {
+            let var_name = &after_start[..end];
+            if !var_name.is_empty() {
+                if let Ok(val) = std::env::var(var_name) {
+                    out.push_str(&val);
+                    rest = &after_start[end + 1..];
+                    continue;
+                }
+            }
+            out.push('%');
+            out.push_str(var_name);
+            out.push('%');
+            rest = &after_start[end + 1..];
+        } else {
+            out.push('%');
+            out.push_str(after_start);
+            return out;
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
 fn wide_buf_to_string(buf: &[u16]) -> String {
     let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
     String::from_utf16_lossy(&buf[..end]).trim().to_string()
@@ -138,9 +170,9 @@ fn resolve_lnk_full(path: &Path) -> Option<LnkInfo> {
         let _ = link.GetWorkingDirectory(&mut dir_buf);
 
         Some(LnkInfo {
-            target: wide_buf_to_string(&target_buf),
+            target: expand_env_vars(&wide_buf_to_string(&target_buf)),
             args: wide_buf_to_string(&args_buf),
-            working_dir: wide_buf_to_string(&dir_buf),
+            working_dir: expand_env_vars(&wide_buf_to_string(&dir_buf)),
         })
     }
 }

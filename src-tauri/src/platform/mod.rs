@@ -23,6 +23,6 @@ pub use self::linux::*;
 
 pub use common::{
     app_data_dir, build_shelf_item, cache_dir, cache_url_prefix, gc_image_cache,
-    is_valid_cache_filename, load_shelf, migrate_data_url_to_cache, save_shelf, MediaInfo,
-    MonitorRect, ShelfItem, TaskbarColor,
+    is_valid_cache_filename, load_shelf, migrate_data_url_to_cache, same_path, save_shelf,
+    MediaInfo, MonitorRect, ShelfItem, TaskbarColor,
 };

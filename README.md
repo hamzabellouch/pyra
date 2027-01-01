@@ -67,22 +67,34 @@ Pyra follows a clean modular Rust + Tauri v2 architecture with isolated platform
 
 2. Download the file that matches your operating system and preferred mode:
 
-| Platform | Portable (No Install) | Installer |
+| Platform | Portable (No Install) | Setup (Installer) |
 | :--- | :--- | :--- |
-| **Windows (x64)** | `Pyra-windows-x64-portable.exe` | `Pyra-windows-x64-installer.exe` (`NSIS`) |
-| **Linux (x64)** | `Pyra_<version>_amd64.AppImage` | `Pyra_<version>_amd64.deb` |
-| **macOS (arm64)** | `Pyra-macos-arm64.app.zip` | `Pyra_<version>_aarch64.dmg` |
+| **Windows** | `Pyra-v<version>-Windows-Portable.exe` | `Pyra-v<version>-Windows-Setup.exe` (`NSIS`) |
+| **Linux** | `Pyra-v<version>-Linux-Portable.AppImage` | `Pyra-v<version>-Linux-Setup.deb` |
+| **macOS** | `Pyra-v<version>-macOS-Portable.dmg` | `Pyra-v<version>-macOS-Setup.pkg` |
 
 3. Launch the portable build directly (or run the installer for your platform). On Windows, user settings (`config.json`), shelf items (`shelf.json`), and cached icons (`cache/`) are stored cleanly in `%APPDATA%\com.pyra.app`.
 
 4. Optionally verify your download against the attached `SHA256SUMS.txt`.
+
+### Optional Media Helpers (Browser / YouTube Now Playing)
+
+- **Windows:** Works out of the box (`SMTC` + `WASAPI Loopback`).
+- **macOS:** Spotify & Apple Music work out of the box. To also show **YouTube & browser media** (especially on **macOS 15.4+ Sequoia / Tahoe**), install [`media-control`](https://github.com/ungive/media-control) (or `nowplaying-cli` as fallback):
+  ```bash
+  brew install media-control
+  ```
+- **Linux:** `.deb` recommends `playerctl`, `xclip`/`wl-clipboard`, `tesseract-ocr`, `maim`, `gpick`, `zenity`, and `ffmpegthumbnailer`. If you use the portable `.AppImage`, install `playerctl` for browser/MPRIS media controls:
+  ```bash
+  sudo apt install playerctl xclip tesseract-ocr tesseract-ocr-ara
+  ```
 
 ## 🔨 Building from Source
 
 > To build Pyra locally, make sure you have **Rust (stable)** and **Node.js 22+** installed.
 > 1. Clone the repository: `git clone https://github.com/hamzabellouch/pyra.git`
 > 2. **Windows portable `.exe`:** run `cargo build --release --features tauri/custom-protocol` inside `src-tauri/`.
-> 3. **Installers & cross-platform bundles:** run `npx --yes @tauri-apps/cli@2 build --bundles nsis` (Windows), `--bundles appimage,deb` (Linux, with WebKitGTK 4.1 dev packages), or `--bundles app,dmg` (macOS).
+> 3. **Installers & cross-platform bundles:** run `npx --yes @tauri-apps/cli@2 build --bundles nsis` (Windows), `--bundles appimage,deb` (Linux, with WebKitGTK 4.1 dev packages), or `--bundles app,dmg` (macOS; the `.pkg` setup installer is packaged from the built `.app` via `pkgbuild` in CI).
 > 4. Automated builds and tag publishing are handled via `.github/workflows/build.yml`.
 
 > [!WARNING]

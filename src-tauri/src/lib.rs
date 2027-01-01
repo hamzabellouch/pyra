@@ -9,8 +9,8 @@ use platform::{
     get_cursor_pos, get_media_info_with_thumb_key, get_taskbar_color, is_autostart_enabled,
     is_fullscreen_on_monitor, is_left_button_down, is_valid_cache_filename, list_monitors,
     load_shelf, media_action, migrate_data_url_to_cache, open_target, open_target_ex,
-    pick_local_path, pick_screen_color, resolve_dropped_path, sample_audio_levels, save_shelf,
-    set_autostart, set_webview_memory_low, set_webview_suspended, stop_audio_meter,
+    pick_local_path, pick_screen_color, resolve_dropped_path, same_path, sample_audio_levels,
+    save_shelf, set_autostart, set_webview_memory_low, set_webview_suspended, stop_audio_meter,
     take_screenshot as platform_take_screenshot, trim_process_tree_working_set, MediaInfo,
     MonitorRect, ShelfItem, TaskbarColor, FS_CHECK_TICKS,
 };
@@ -140,6 +140,7 @@ struct MonitorInfoDto {
 #[derive(Debug, Clone, Serialize)]
 struct AppMeta {
     version: String,
+    platform: String,
     config_path: String,
     cache_base: String,
     monitors: Vec<MonitorInfoDto>,
@@ -389,6 +390,7 @@ fn apply_stage(app: &AppHandle, state: &Arc<AppState>, next: Stage, focus: bool)
     if next == Stage::Settings {
         obj["meta"] = serde_json::to_value(AppMeta {
             version: app.package_info().version.to_string(),
+            platform: std::env::consts::OS.to_string(),
             config_path: AppConfig::config_path().to_string_lossy().to_string(),
             cache_base: cache_url_prefix().to_string(),
             monitors: get_monitors_dto(app),
@@ -407,6 +409,7 @@ fn get_config(state: State<'_, Arc<AppState>>) -> AppConfig {
 fn get_meta(app: AppHandle) -> AppMeta {
     AppMeta {
         version: app.package_info().version.to_string(),
+        platform: std::env::consts::OS.to_string(),
         config_path: AppConfig::config_path().to_string_lossy().to_string(),
         cache_base: cache_url_prefix().to_string(),
         monitors: get_monitors_dto(&app),
@@ -664,7 +667,7 @@ fn remove_shelf_item(app: AppHandle, state: State<'_, Arc<AppState>>, path: Stri
     let cfg_copy;
     let updated = {
         let mut s = state.shelf.lock().unwrap();
-        s.retain(|it| !it.path.eq_ignore_ascii_case(&path));
+        s.retain(|it| !same_path(&it.path, &path));
         save_shelf(&s);
         cfg_copy = state.config.lock().unwrap().clone();
         s.clone()
@@ -682,8 +685,37 @@ fn copy_shelf_file(app: AppHandle, path: String) -> bool {
             "tool:toast",
             serde_json::json!({ "kind": "file_copied", "ok": true, "value": "" }),
         );
+    } else {
+        let _ = app.emit(
+            "tool:toast",
+            serde_json::json!({
+                "kind": "error",
+                "ok": false,
+                "value": if cfg!(target_os = "linux") { "Install xclip or wl-copy" } else { "Copy failed" }
+            }),
+        );
     }
     ok
+}
+
+fn load_shelf_drag_preview(state: &Arc<AppState>, path: &str) -> drag::Image {
+    let cached_ref = state
+        .shelf
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|it| same_path(&it.path, path))
+        .and_then(|it| it.thumbnail.clone());
+    if let Some(fname) = cached_ref.as_deref().and_then(|r| r.strip_prefix("cache:")) {
+        if is_valid_cache_filename(fname) && fname.ends_with(".png") {
+            if let Ok(bytes) = std::fs::read(cache_dir().join(fname)) {
+                if !bytes.is_empty() {
+                    return drag::Image::Raw(bytes);
+                }
+            }
+        }
+    }
+    drag::Image::Raw(include_bytes!("../icons/128x128.png").to_vec())
 }
 
 #[tauri::command]
@@ -699,19 +731,23 @@ fn start_shelf_drag(app: AppHandle, state: State<'_, Arc<AppState>>, path: Strin
     st.pinned.store(true, Ordering::Relaxed);
     let _ = app.run_on_main_thread(move || {
         if let Some(bar) = app_cb.get_webview_window("bar") {
-            let preview = drag::Image::Raw(include_bytes!("../icons/128x128.png").to_vec());
+            let preview = load_shelf_drag_preview(&st, &path_for_remove);
             let item = drag::DragItem::Files(vec![p_clone]);
             let st_done = Arc::clone(&st);
             let app_done = app_cb.clone();
+            let path_done = path_for_remove.clone();
             let on_done = move |result, _pos| {
                 // Remove from File Shelf automatically ONLY when successfully dropped elsewhere!
                 if matches!(result, drag::DragResult::Dropped) {
+                    let cfg_copy;
                     let updated = {
                         let mut s = st_done.shelf.lock().unwrap();
-                        s.retain(|it| !it.path.eq_ignore_ascii_case(&path_for_remove));
+                        s.retain(|it| !same_path(&it.path, &path_done));
                         save_shelf(&s);
+                        cfg_copy = st_done.config.lock().unwrap().clone();
                         s.clone()
                     };
+                    gc_state_cache(&cfg_copy, &updated);
                     let _ = app_done.emit("shelf:updated", &updated);
                 }
                 st_done.pinned.store(false, Ordering::Relaxed);
@@ -722,21 +758,210 @@ fn start_shelf_drag(app: AppHandle, state: State<'_, Arc<AppState>>, path: Strin
                 mode: drag::DragMode::Copy,
             };
             #[cfg(target_os = "linux")]
-            {
-                if let Ok(gtk_win) = bar.gtk_window() {
-                    let _ = drag::start_drag(&gtk_win, item, preview, on_done, opts);
-                } else {
-                    st.pinned.store(false, Ordering::Relaxed);
-                }
-            }
+            let drag_res = match bar.gtk_window() {
+                Ok(gtk_win) => drag::start_drag(&gtk_win, item, preview, on_done, opts)
+                    .map_err(|e| e.to_string()),
+                Err(e) => Err(e.to_string()),
+            };
             #[cfg(not(target_os = "linux"))]
-            {
-                let _ = drag::start_drag(&bar, item, preview, on_done, opts);
+            let drag_res = drag::start_drag(&bar, item, preview, on_done, opts)
+                .map_err(|e| e.to_string());
+            if let Err(err) = drag_res {
+                eprintln!("[Pyra] start_drag failed: {err}");
+                st.pinned.store(false, Ordering::Relaxed);
+                *st.last_inside_at.lock().unwrap() = Some(Instant::now());
+                let _ = app_cb.emit(
+                    "tool:toast",
+                    serde_json::json!({ "kind": "error", "ok": false, "value": "Drag failed — use Copy" }),
+                );
             }
         } else {
             st.pinned.store(false, Ordering::Relaxed);
         }
     });
+}
+
+fn is_shortcut_drop_path(p: &std::path::Path) -> bool {
+    let ext = p
+        .extension()
+        .map(|e| e.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    if matches!(
+        ext.as_str(),
+        "lnk" | "url" | "exe" | "app" | "webloc" | "desktop" | "appimage"
+    ) {
+        return true;
+    }
+    #[cfg(target_os = "linux")]
+    if ext.is_empty() && p.is_file() {
+        use std::os::unix::fs::PermissionsExt;
+        return std::fs::metadata(p)
+            .map(|m| m.permissions().mode() & 0o111 != 0)
+            .unwrap_or(false);
+    }
+    false
+}
+
+fn handle_dropped_paths(app: &AppHandle, state: &Arc<AppState>, paths: &[std::path::PathBuf]) {
+    // Smart drop routing:
+    // - .lnk / .url / .exe / .desktop / .AppImage / extensionless Linux executables -> Shortcuts tab
+    // - Videos, images, audio, docs, all other files -> File Shelf (with real thumbnail!)
+    let mut added_shortcut_name: Option<String> = None;
+    let mut added_shortcut_count: usize = 0;
+    let mut added_shelf_name: Option<String> = None;
+    let mut added_shelf_count: usize = 0;
+    let mut already_exists = false;
+
+    let mut shortcut_paths = Vec::new();
+    let mut shelf_paths = Vec::new();
+    for p in paths {
+        if is_shortcut_drop_path(p) {
+            shortcut_paths.push(p.clone());
+        } else {
+            shelf_paths.push(p.clone());
+        }
+    }
+
+    if !shortcut_paths.is_empty() {
+        let updated_cfg = {
+            let mut cfg = state.config.lock().unwrap();
+            for p in &shortcut_paths {
+                if let Some(resolved) = resolve_dropped_path(p) {
+                    let dup = cfg.quick_links.iter().any(|l| {
+                        same_path(&l.target, &resolved.target) && l.args == resolved.args
+                    });
+                    if dup {
+                        already_exists = true;
+                        continue;
+                    }
+                    let icon = if resolved.kind == "url" {
+                        detect_brand_key(&resolved.target)
+                    } else if let Some(idx) = resolved.args.find("--app=") {
+                        let url_part = resolved.args[idx + 6..]
+                            .split_whitespace()
+                            .next()
+                            .unwrap_or("")
+                            .trim_matches('"');
+                        detect_brand_key(url_part)
+                    } else {
+                        detect_brand_key(&resolved.name)
+                    };
+                    let name = resolved.name.clone();
+                    // Extract the real desktop icon (Windows shell / Linux `.desktop` `Icon=`) and cache it!
+                    let icon_data = extract_thumbnail(p)
+                        .or_else(|| {
+                            if resolved.kind != "url" {
+                                extract_thumbnail(std::path::Path::new(&resolved.target))
+                            } else {
+                                None
+                            }
+                        })
+                        .map(|raw| migrate_data_url_to_cache(&raw).unwrap_or(raw));
+                    cfg.quick_links.push(config::QuickLink {
+                        name: resolved.name,
+                        target: resolved.target,
+                        args: resolved.args,
+                        working_dir: resolved.working_dir,
+                        kind: resolved.kind,
+                        icon,
+                        icon_data,
+                        color: String::new(),
+                    });
+                    added_shortcut_name = Some(name);
+                    added_shortcut_count += 1;
+                }
+            }
+            if added_shortcut_count > 0 {
+                let _ = cfg.save();
+            }
+            cfg.clone()
+        };
+        if added_shortcut_count > 0 {
+            let ver = state.config_version.fetch_add(1, Ordering::Relaxed) + 1;
+            state.last_sent_config_version.store(ver, Ordering::Relaxed);
+            let _ = app.emit("config:updated", &updated_cfg);
+        }
+    }
+
+    if !shelf_paths.is_empty() {
+        let mut new_items = Vec::new();
+        for p in &shelf_paths {
+            if let Some(it) = build_shelf_item(p) {
+                new_items.push(it);
+            }
+        }
+        let updated_shelf = {
+            let mut s = state.shelf.lock().unwrap();
+            for it in new_items {
+                if s.iter().any(|x| same_path(&x.path, &it.path)) {
+                    already_exists = true;
+                    continue;
+                }
+                added_shelf_name = Some(it.name.clone());
+                added_shelf_count += 1;
+                s.insert(0, it);
+            }
+            if added_shelf_count > 0 {
+                save_shelf(&s);
+            }
+            s.clone()
+        };
+        if added_shelf_count > 0 {
+            let _ = app.emit("shelf:updated", &updated_shelf);
+        }
+    }
+
+    if added_shelf_count > 0 {
+        let label = if added_shelf_count == 1 {
+            added_shelf_name.unwrap_or_default()
+        } else {
+            format!("{added_shelf_count}")
+        };
+        let _ = app.emit(
+            "tool:toast",
+            serde_json::json!({
+                "kind": "shelf_added",
+                "ok": true,
+                "value": label
+            }),
+        );
+    } else if added_shortcut_count > 0 {
+        let label = if added_shortcut_count == 1 {
+            added_shortcut_name.unwrap_or_default()
+        } else {
+            format!("{added_shortcut_count}")
+        };
+        let _ = app.emit(
+            "tool:toast",
+            serde_json::json!({
+                "kind": "added",
+                "ok": true,
+                "value": label
+            }),
+        );
+    } else if already_exists {
+        let _ = app.emit(
+            "tool:toast",
+            serde_json::json!({
+                "kind": "exists",
+                "ok": false,
+                "value": ""
+            }),
+        );
+    }
+}
+
+#[tauri::command]
+fn drop_local_paths(app: AppHandle, state: State<'_, Arc<AppState>>, paths: Vec<String>) {
+    let st = state.inner().clone();
+    let buf: Vec<std::path::PathBuf> = paths
+        .into_iter()
+        .filter(|s| !s.trim().is_empty())
+        .map(std::path::PathBuf::from)
+        .collect();
+    if !buf.is_empty() {
+        handle_dropped_paths(&app, &st, &buf);
+    }
 }
 
 pub fn run() {
@@ -867,6 +1092,7 @@ pub fn run() {
             remove_shelf_item,
             copy_shelf_file,
             start_shelf_drag,
+            drop_local_paths,
             quit_app,
         ])
         .setup(move |app| {
@@ -882,7 +1108,25 @@ pub fn run() {
             if let Some(bar) = app.get_webview_window("bar") {
                 let st_dd = Arc::clone(&state_for_setup);
                 let h_dd = handle.clone();
+                #[cfg(not(target_os = "windows"))]
+                let settings_had_focus = AtomicBool::new(false);
                 bar.on_window_event(move |event| {
+                    #[cfg(not(target_os = "windows"))]
+                    if let WindowEvent::Focused(focused) = event {
+                        let curr = *st_dd.stage.lock().unwrap();
+                        if curr == Stage::Settings {
+                            if *focused {
+                                settings_had_focus.store(true, Ordering::Relaxed);
+                            } else if !st_dd.pinned.load(Ordering::Relaxed)
+                                && settings_had_focus.swap(false, Ordering::Relaxed)
+                            {
+                                st_dd.armed_for_expand.store(false, Ordering::Relaxed);
+                                apply_stage(&h_dd, &st_dd, Stage::Peek, false);
+                            }
+                        } else {
+                            settings_had_focus.store(false, Ordering::Relaxed);
+                        }
+                    }
                     if let WindowEvent::DragDrop(dd) = event {
                         match dd {
                             DragDropEvent::Enter { .. } => {
@@ -906,162 +1150,7 @@ pub fn run() {
                                 st_dd.pinned.store(false, Ordering::Relaxed);
                                 *st_dd.last_inside_at.lock().unwrap() = Some(Instant::now());
                                 let _ = h_dd.emit("drag:state", false);
-
-                                // Smart drop routing:
-                                // - .lnk / .url / .exe -> Shortcuts tab (with full args + working_dir!)
-                                // - Videos, images, audio, docs, all other files -> File Shelf (with real Windows thumbnail!)
-                                let mut added_shortcut_name: Option<String> = None;
-                                let mut added_shortcut_count: usize = 0;
-                                let mut added_shelf_name: Option<String> = None;
-                                let mut added_shelf_count: usize = 0;
-                                let mut already_exists = false;
-
-                                let mut shortcut_paths = Vec::new();
-                                let mut shelf_paths = Vec::new();
-                                for p in paths {
-                                    let ext = p
-                                        .extension()
-                                        .map(|e| e.to_string_lossy().to_lowercase())
-                                        .unwrap_or_default();
-                                    if matches!(
-                                        ext.as_str(),
-                                        "lnk" | "url" | "exe" | "app" | "webloc" | "desktop"
-                                            | "appimage"
-                                    ) {
-                                        shortcut_paths.push(p.clone());
-                                    } else {
-                                        shelf_paths.push(p.clone());
-                                    }
-                                }
-
-                                if !shortcut_paths.is_empty() {
-                                    let updated_cfg = {
-                                        let mut cfg = st_dd.config.lock().unwrap();
-                                        for p in &shortcut_paths {
-                                            if let Some(resolved) = resolve_dropped_path(p) {
-                                                let dup = cfg.quick_links.iter().any(|l| {
-                                                    l.target.eq_ignore_ascii_case(&resolved.target)
-                                                        && l.args.eq_ignore_ascii_case(&resolved.args)
-                                                });
-                                                if dup {
-                                                    already_exists = true;
-                                                    continue;
-                                                }
-                                                let icon = if resolved.kind == "url" {
-                                                    detect_brand_key(&resolved.target)
-                                                } else if let Some(idx) = resolved.args.find("--app=") {
-                                                    let url_part = resolved.args[idx + 6..]
-                                                        .split_whitespace()
-                                                        .next()
-                                                        .unwrap_or("")
-                                                        .trim_matches('"');
-                                                    detect_brand_key(url_part)
-                                                } else {
-                                                    detect_brand_key(&resolved.name)
-                                                };
-                                                let name = resolved.name.clone();
-                                                // Extract the EXACT real desktop icon shown on Windows and store it in cache/!
-                                                let icon_data = extract_thumbnail(p)
-                                                    .or_else(|| {
-                                                        if resolved.kind != "url" {
-                                                            extract_thumbnail(std::path::Path::new(&resolved.target))
-                                                        } else {
-                                                            None
-                                                        }
-                                                    })
-                                                    .map(|raw| migrate_data_url_to_cache(&raw).unwrap_or(raw));
-                                                cfg.quick_links.push(config::QuickLink {
-                                                    name: resolved.name,
-                                                    target: resolved.target,
-                                                    args: resolved.args,
-                                                    working_dir: resolved.working_dir,
-                                                    kind: resolved.kind,
-                                                    icon,
-                                                    icon_data,
-                                                    color: String::new(),
-                                                });
-                                                added_shortcut_name = Some(name);
-                                                added_shortcut_count += 1;
-                                            }
-                                        }
-                                        if added_shortcut_count > 0 {
-                                            let _ = cfg.save();
-                                        }
-                                        cfg.clone()
-                                    };
-                                    if added_shortcut_count > 0 {
-                                        let ver = st_dd.config_version.fetch_add(1, Ordering::Relaxed) + 1;
-                                        st_dd.last_sent_config_version.store(ver, Ordering::Relaxed);
-                                        let _ = h_dd.emit("config:updated", &updated_cfg);
-                                    }
-                                }
-
-                                if !shelf_paths.is_empty() {
-                                    let mut new_items = Vec::new();
-                                    for p in &shelf_paths {
-                                        if let Some(it) = build_shelf_item(p) {
-                                            new_items.push(it);
-                                        }
-                                    }
-                                    let updated_shelf = {
-                                        let mut s = st_dd.shelf.lock().unwrap();
-                                        for it in new_items {
-                                            if s.iter().any(|x| x.path.eq_ignore_ascii_case(&it.path)) {
-                                                already_exists = true;
-                                                continue;
-                                            }
-                                            added_shelf_name = Some(it.name.clone());
-                                            added_shelf_count += 1;
-                                            s.insert(0, it);
-                                        }
-                                        if added_shelf_count > 0 {
-                                            save_shelf(&s);
-                                        }
-                                        s.clone()
-                                    };
-                                    if added_shelf_count > 0 {
-                                        let _ = h_dd.emit("shelf:updated", &updated_shelf);
-                                    }
-                                }
-
-                                if added_shelf_count > 0 {
-                                    let label = if added_shelf_count == 1 {
-                                        added_shelf_name.unwrap_or_default()
-                                    } else {
-                                        format!("{added_shelf_count}")
-                                    };
-                                    let _ = h_dd.emit(
-                                        "tool:toast",
-                                        serde_json::json!({
-                                            "kind": "shelf_added",
-                                            "ok": true,
-                                            "value": label
-                                        }),
-                                    );
-                                } else if added_shortcut_count > 0 {
-                                    let label = if added_shortcut_count == 1 {
-                                        added_shortcut_name.unwrap_or_default()
-                                    } else {
-                                        format!("{added_shortcut_count}")
-                                    };
-                                    let _ = h_dd.emit(
-                                        "tool:toast",
-                                        serde_json::json!({
-                                            "kind": "added",
-                                            "ok": true,
-                                            "value": label
-                                        }),
-                                    );
-                                } else if already_exists {
-                                    let _ = h_dd.emit(
-                                        "tool:toast",
-                                        serde_json::json!({
-                                            "kind": "exists",
-                                            "ok": false,
-                                            "value": ""
-                                        }),
-                                    );
-                                }
+                                handle_dropped_paths(&h_dd, &st_dd, paths);
                             }
                             _ => {}
                         }
@@ -1268,9 +1357,12 @@ pub fn run() {
                         }
                     }
 
-                    // Dynamically toggle click-through on transparent empty canvas space
+                    // Dynamically toggle click-through on transparent empty canvas space.
+                    // When global cursor polling is unavailable (restricted Wayland), keep input enabled
+                    // so DOM hover/click events can still wake and control the capsule.
                     if curr != Stage::Settings {
-                        let should_ignore = !over && !bg_state.pinned.load(Ordering::Relaxed);
+                        let should_ignore =
+                            cursor_pos.is_some() && !over && !bg_state.pinned.load(Ordering::Relaxed);
                         if bg_state.ignoring_cursor.swap(should_ignore, Ordering::Relaxed)
                             != should_ignore
                         {

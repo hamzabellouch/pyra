@@ -66,6 +66,8 @@ pub fn configure_overlay_window(bar: &tauri::WebviewWindow, no_activate: bool) {
         ex |= WS_EX_TOOLWINDOW.0 as isize;
         if no_activate {
             ex |= WS_EX_NOACTIVATE.0 as isize;
+        } else {
+            ex &= !(WS_EX_NOACTIVATE.0 as isize);
         }
         SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex);
         let _ = SetWindowPos(

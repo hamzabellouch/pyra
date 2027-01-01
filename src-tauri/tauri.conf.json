@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Pyra",
-  "version": "0.0.3-beta",
+  "version": "0.0.4-beta",
   "identifier": "com.pyra.app",
   "build": {
     "frontendDist": "../ui"
@@ -59,6 +59,16 @@
     "linux": {
       "deb": {
         "desktopTemplate": "src/platform/linux/pyra.desktop",
+        "recommends": [
+          "playerctl",
+          "xclip",
+          "wl-clipboard",
+          "tesseract-ocr",
+          "maim",
+          "gpick",
+          "zenity",
+          "ffmpegthumbnailer"
+        ],
         "files": {
           "/usr/share/metainfo/com.pyra.app.metainfo.xml": "src/platform/linux/com.pyra.app.metainfo.xml"
         }

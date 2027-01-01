@@ -1,7 +1,13 @@
-use crate::platform::common::{clean_app_id, read_image_file_as_data_url, MediaInfo};
+use crate::platform::common::{
+    clean_app_id, percent_decode_str, read_image_file_as_data_url, MediaInfo,
+};
 use std::path::Path;
 use std::process::Command;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
+
+const META_SEP: &str = "::PYRA_SEP::";
+static WARNED_NO_PLAYERCTL: AtomicBool = AtomicBool::new(false);
 
 #[derive(Default)]
 struct ThumbCache {
@@ -28,7 +34,8 @@ fn load_art_url(url: &str) -> Option<String> {
         return None;
     }
     if let Some(path) = trimmed.strip_prefix("file://") {
-        let decoded = path.replace("%20", " ");
+        let without_host = path.strip_prefix("localhost").unwrap_or(path);
+        let decoded = percent_decode_str(without_host);
         return read_image_file_as_data_url(Path::new(&decoded), 450_000);
     }
     if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
@@ -58,12 +65,20 @@ pub fn get_media_info() -> MediaInfo {
 }
 
 pub fn get_media_info_with_thumb_key(last_emitted_key: &mut String) -> (MediaInfo, bool) {
+    if !super::windows_ctl::cmd_in_path("playerctl") {
+        if !WARNED_NO_PLAYERCTL.swap(true, Ordering::Relaxed) {
+            eprintln!("[Pyra] Install playerctl to enable MPRIS media controls on Linux.");
+        }
+        clear_thumb_cache();
+        last_emitted_key.clear();
+        return (MediaInfo::default(), false);
+    }
+
+    let fmt = format!(
+        "{{{{status}}}}{META_SEP}{{{{playerName}}}}{META_SEP}{{{{xesam:title}}}}{META_SEP}{{{{xesam:artist}}}}{META_SEP}{{{{position}}}}{META_SEP}{{{{mpris:length}}}}{META_SEP}{{{{mpris:artUrl}}}}"
+    );
     let out = Command::new("playerctl")
-        .args([
-            "metadata",
-            "--format",
-            "{{status}}\t{{playerName}}\t{{xesam:title}}\t{{xesam:artist}}\t{{position}}\t{{mpris:length}}\t{{mpris:artUrl}}",
-        ])
+        .args(["metadata", "--format", &fmt])
         .output();
 
     let Ok(output) = out else {
@@ -77,8 +92,9 @@ pub fn get_media_info_with_thumb_key(last_emitted_key: &mut String) -> (MediaInf
         return (MediaInfo::default(), false);
     }
 
-    let line = String::from_utf8_lossy(&output.stdout).trim().to_string();
-    let parts: Vec<&str> = line.split('\t').collect();
+    let raw = String::from_utf8_lossy(&output.stdout);
+    let line = raw.lines().next().unwrap_or("").trim();
+    let parts: Vec<&str> = line.split(META_SEP).collect();
     if parts.len() < 7 {
         clear_thumb_cache();
         last_emitted_key.clear();
