@@ -316,7 +316,7 @@ fn pick_color_via_portal() -> PortalPickResult {
     if !super::windows_ctl::cmd_in_path("python3") {
         return PortalPickResult::Unavailable;
     }
-    const SCRIPT: &str = r#"import os, sys
+    const SCRIPT: &str = r##"import os, sys
 try:
     import gi
     gi.require_version("Gio", "2.0")
@@ -379,7 +379,7 @@ GLib.timeout_add_seconds(30, lambda: (loop.quit(), False)[1])
 loop.run()
 bus.signal_unsubscribe(sub_id)
 sys.exit(exit_code[0])
-"#;
+"##;
 
     let Ok(out) = Command::new("python3").args(["-c", SCRIPT]).output() else {
         return PortalPickResult::Unavailable;

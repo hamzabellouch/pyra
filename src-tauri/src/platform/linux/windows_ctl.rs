@@ -358,7 +358,7 @@ fn active_icon_themes() -> Vec<String> {
 fn icon_search_bases() -> (Vec<PathBuf>, Vec<PathBuf>) {
     let mut icon_dirs = Vec::new();
     let mut pixmap_dirs = Vec::new();
-    let mut add_unique = |list: &mut Vec<PathBuf>, p: PathBuf| {
+    let add_unique = |list: &mut Vec<PathBuf>, p: PathBuf| {
         if p.is_dir() && !list.iter().any(|existing| existing == &p) {
             list.push(p);
         }
