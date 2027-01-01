@@ -70,7 +70,7 @@ Pyra follows a clean modular Rust + Tauri v2 architecture with isolated platform
 | Platform | Portable (No Install) | Setup (Installer) |
 | :--- | :--- | :--- |
 | **Windows** | `Pyra-v<version>-Windows-Portable.exe` | `Pyra-v<version>-Windows-Setup.exe` (`NSIS`) |
-| **Linux** | `Pyra-v<version>-Linux-Portable.AppImage` | `Pyra-v<version>-Linux-Setup.deb` |
+| **Linux** | `Pyra-v<version>-Linux-Portable.AppImage` (`~77 MB`, self-contained)<br>`Pyra-v<version>-Linux-x86_64.tar.gz` (lightweight archive, requires system `webkit2gtk-4.1`) | `Pyra-v<version>-Linux-Setup.deb` (`Debian`/`Ubuntu`/`Kali`) |
 | **macOS** | `Pyra-v<version>-macOS-Portable.dmg` | `Pyra-v<version>-macOS-Setup.pkg` |
 
 3. Launch the portable build directly (or run the installer for your platform). On Windows, user settings (`config.json`), shelf items (`shelf.json`), and cached icons (`cache/`) are stored cleanly in `%APPDATA%\com.pyra.app`.
@@ -84,7 +84,7 @@ Pyra follows a clean modular Rust + Tauri v2 architecture with isolated platform
   ```bash
   brew install media-control
   ```
-- **Linux:** `.deb` recommends `playerctl`, `xclip`/`wl-clipboard`, `tesseract-ocr`, `maim`, `gpick`, `zenity`, and `ffmpegthumbnailer`. If you use the portable `.AppImage`, install `playerctl` for browser/MPRIS media controls:
+- **Linux:** `.deb` recommends `playerctl`, `xclip`/`wl-clipboard`, `tesseract-ocr`, `maim`, `gpick`, `zenity`, and `ffmpegthumbnailer`. If you use `.AppImage` or `.tar.gz`, install `playerctl` for browser/MPRIS media controls (and `.tar.gz` also requires `webkit2gtk-4.1` / `gtk3`, e.g., `sudo pacman -S webkit2gtk-4.1 gtk3` on Arch or `sudo dnf install webkit2gtk4.1 gtk3` on Fedora):
   ```bash
   sudo apt install playerctl xclip tesseract-ocr tesseract-ocr-ara
   ```

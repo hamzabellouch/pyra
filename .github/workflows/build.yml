@@ -134,7 +134,7 @@ jobs:
           Copy-Item -Force $nsis.FullName "dist/windows/Pyra-${ver}-Windows-Setup.exe"
           Get-ChildItem -Path dist/windows/ | Select-Object Name, Length
 
-      - name: Build AppImage & deb (Linux)
+      - name: Build AppImage, deb & tar.gz (Linux)
         if: matrix.platform == 'linux'
         shell: bash
         env:
@@ -166,6 +166,20 @@ jobs:
             exit 1
           fi
           cp -f "$DEB_PATH" "dist/linux/Pyra-${RELEASE_VER}-Linux-Setup.deb"
+
+          if [ ! -f src-tauri/target/release/pyra ]; then
+            echo "::error::Linux release binary not found at src-tauri/target/release/pyra"
+            exit 1
+          fi
+          TAR_DIR="Pyra-${RELEASE_VER}-Linux-x86_64"
+          TAR_STAGE="$(mktemp -d)"
+          trap 'rm -rf "$TAR_STAGE"' EXIT
+          mkdir -p "$TAR_STAGE/$TAR_DIR"
+          cp -f src-tauri/target/release/pyra "$TAR_STAGE/$TAR_DIR/pyra"
+          chmod +x "$TAR_STAGE/$TAR_DIR/pyra"
+          cp -f src-tauri/icons/128x128.png "$TAR_STAGE/$TAR_DIR/pyra.png"
+          cp -f LICENSE NOTICE "$TAR_STAGE/$TAR_DIR/"
+          tar -C "$TAR_STAGE" -czf "dist/linux/${TAR_DIR}.tar.gz" "$TAR_DIR"
 
           ls -lh dist/linux/
 
@@ -256,6 +270,7 @@ jobs:
           path: |
             dist/linux/Pyra-${{ steps.version.outputs.ver }}-Linux-Portable.AppImage
             dist/linux/Pyra-${{ steps.version.outputs.ver }}-Linux-Setup.deb
+            dist/linux/Pyra-${{ steps.version.outputs.ver }}-Linux-x86_64.tar.gz
           if-no-files-found: error
           retention-days: 30
 
